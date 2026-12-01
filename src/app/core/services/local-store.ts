@@ -12,7 +12,6 @@ import proveedores from '../../../data/proveedores.json';
 import inventario from '../../../data/inventario.json';
 import clientes from '../../../data/clientes.json';
 import ventas_pos_muestra from '../../../data/ventas-pos-muestra.json';
-import compras from '../../../data/compras.json';
 
 const catalogos: Record<string, string> = {
   clientes: 'cliente_id',
@@ -25,7 +24,6 @@ const seeds: Record<string, any> = {
   productos,
   sucursales,
   categorias,
-  compras,
   inventario,
   proveedores,
   dashboard,
@@ -61,8 +59,12 @@ interface State {
   opening: Record<string, number>;
   legacyImported: boolean;
   sampleBalancesCleared?: boolean;
+  starterDataVersion?: number;
+  demoDataVersion?: number;
   migrationWarnings: string[];
   cierres?: Record<string, any>;
+  purchases: any[];
+  inventory: any[];
 }
 function initial(): State {
   const catalog = structuredClone({ clientes, productos, sucursales, proveedores }) as Record<
@@ -73,6 +75,38 @@ function initial(): State {
   const next = Object.fromEntries(
     Object.entries(catalogos).map(([t, k]) => [t, Math.max(0, ...catalog[t].map((x) => x[k])) + 1]),
   );
+  const stock = structuredClone(inventario).map((row) => {
+    const sucursalId = /caminos/i.test(row.sucursal) ? 2 : /higuereta/i.test(row.sucursal) ? 3 : 1;
+    const product = productos.find((p) => p.sku === row.sku);
+    return {
+      ...row,
+      sucursalId,
+      sucursal: sucursales.find((s) => s.sucursal_id === sucursalId)?.nombre_sucursal ?? row.sucursal,
+      productoId: product?.producto_id,
+    };
+  });
+  for (const product of productos) {
+    if (stock.some((row) => row.productoId === product.producto_id)) continue;
+    const sucursal = sucursales[0];
+    stock.push({
+      inventario_id: Math.max(0, ...stock.map((row) => row.inventario_id)) + 1,
+      sku: product.sku,
+      producto: product.nombre_producto,
+      categoria: product.categoria_producto,
+      sucursal: sucursal.nombre_sucursal,
+      sucursalId: sucursal.sucursal_id,
+      productoId: product.producto_id,
+      stock_actual: product.stock_referencial,
+      stock_minimo: 5,
+      unidad_medida: 'Unidad',
+      estado_stock:
+        product.stock_referencial === 0
+          ? 'Agotado'
+          : product.stock_referencial < 5
+            ? 'Stock Bajo'
+            : 'Óptimo',
+    });
+  }
   return {
     catalog,
     next,
@@ -82,6 +116,8 @@ function initial(): State {
     migrationWarnings: [],
     credits: [],
     cash: [],
+    purchases: [],
+    inventory: stock,
     config: { diaCorte: 20, diaPago: 26, tipoTasa: 'TEA', tasaPct: 24, tnmPct: 15, cuotas: 3 },
   };
 }
@@ -91,6 +127,7 @@ export function createLocalStore(
   session: LocalStoragePort,
   today = hoyLocal,
   strict = false,
+  includeDemoData = false,
 ) {
   let state: State;
   type Account = {
@@ -98,7 +135,7 @@ export function createLocalStore(
     clave?: string;
     sal?: string;
     hash?: string;
-    rol: 'sistema' | 'negocio' | 'cliente';
+    rol: 'sistema' | 'negocio' | 'vendedor' | 'cliente';
     negocio: number;
     clienteId?: number;
   };
@@ -172,6 +209,163 @@ export function createLocalStore(
       : u.clave === clave;
   }
 
+  const daysBefore = (days: number) => {
+    const date = new Date(`${today()}T00:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() - days);
+    return date.toISOString().slice(0, 10);
+  };
+
+  function cargarDatosDemostracion(v: State): void {
+    const activas = v.catalog['clientes'].filter((c) => c.estado === 'Activo');
+    const sucursal = v.catalog['sucursales'].find((s) => s.estado === 'Operativa');
+    const disponibles = v.catalog['productos'].filter(
+      (p) => p.estado_disponibilidad === 'Disponible',
+    );
+    if (activas.length < 2 || !sucursal || disponibles.length < 2) return;
+
+    const construirCredito = (
+      id: string,
+      c: any,
+      items: { producto: any; cantidad: number }[],
+      fechaCompra: string,
+      modalidad: 'cuotas' | 'unico',
+      numeroCuotas: number,
+    ): VentaGuardada | null => {
+      const articulos = items.map(({ producto, cantidad }) => ({
+        productoId: producto.producto_id,
+        nombre: producto.nombre_producto,
+        cantidad,
+        precioUnitario: producto.precio_credito,
+        total: r2(producto.precio_credito * cantidad),
+      }));
+      const monto = r2(articulos.reduce((sum, item) => sum + item.total, 0));
+      const entrada = {
+        monto,
+        limite: c.limite_credito,
+        pendientes: v.opening[c.cliente_id] ?? 0,
+        fechaCompra,
+        diaCorte: c.diaCorte,
+        diaPago: c.diaPago,
+        horaCorte: c.horaCorte,
+        horaCompra: '12:00',
+        cuotas: modalidad === 'unico' ? 1 : numeroCuotas,
+        tipoTasa: c.tipoTasa,
+        tasa: c.tasaPct / 100,
+        tnm: c.tnmPct / 100,
+        tipoMora: c.tipoMora,
+        moneda: c.moneda,
+        modalidad,
+      } as const;
+      const resultado = procesarVentaCredito(entrada);
+      if (!resultado.aprobada) return null;
+      const venta: VentaGuardada = {
+        id,
+        clienteId: c.cliente_id,
+        clienteNombre: c.nombres_razon_social,
+        producto: articulos.map((item) => `${item.nombre} × ${item.cantidad}`).join(', '),
+        productoId: articulos.length === 1 ? articulos[0].productoId : undefined,
+        articulos,
+        sucursalId: sucursal.sucursal_id,
+        entrada,
+        resultado,
+        creadaEn: new Date(`${today()}T12:00:00.000Z`).toISOString(),
+        pagos: [],
+        demostracion: true,
+      };
+      if (modalidad === 'cuotas') {
+        for (const cuota of resultado.cronograma ?? []) {
+          if (cuota.k > 2 || cuota.vencimiento > today()) break;
+          venta.pagos!.push(
+            registrarPago(
+              venta,
+              cuota.k,
+              cuota.vencimiento,
+              cuota.cuota,
+              cuota.k === 1 ? 'Efectivo' : 'Transferencia',
+              today(),
+            ),
+          );
+        }
+      }
+      return venta;
+    };
+
+    const clienteCuotas =
+      activas.find((c) => c.cliente_id === 2) ?? activas.find((c) => c.limite_credito >= 100);
+    const clienteUnico =
+      activas.find((c) => c.cliente_id === 1 && c.cliente_id !== clienteCuotas?.cliente_id) ??
+      activas.find((c) => c.cliente_id !== clienteCuotas?.cliente_id && c.limite_credito >= 50);
+    const productosVenta = disponibles.filter(
+      (p) => (p.monedaPrecio ?? 'PEN') === (clienteCuotas?.moneda ?? 'PEN'),
+    );
+    const productoPrincipal = productosVenta[0];
+    const productoAdicional = productosVenta.find(
+      (p) => p.producto_id !== productoPrincipal?.producto_id,
+    );
+    const productoUnico = disponibles.find(
+      (p) =>
+        p.producto_id !== productoPrincipal?.producto_id &&
+        (p.monedaPrecio ?? 'PEN') === (clienteUnico?.moneda ?? 'PEN') &&
+        p.pagoUnico !== 'No',
+    );
+    if (!clienteCuotas || !clienteUnico || !productoPrincipal || !productoUnico) return;
+
+    const lineas = [
+      { producto: productoPrincipal, cantidad: 1 },
+      ...(productoAdicional ? [{ producto: productoAdicional, cantidad: 1 }] : []),
+    ];
+    const cuotasDemo = construirCredito(
+      'CR-DEMO-CUOTAS-001',
+      clienteCuotas,
+      lineas,
+      daysBefore(100),
+      'cuotas',
+      Math.min(3, clienteCuotas.maxCuotas ?? 3),
+    );
+    const unicoDemo = construirCredito(
+      'CR-DEMO-UNICO-002',
+      clienteUnico,
+      [{ producto: productoUnico, cantidad: 1 }],
+      daysBefore(7),
+      'unico',
+      1,
+    );
+    if (cuotasDemo) v.credits.push(cuotasDemo);
+    if (unicoDemo) v.credits.push(unicoDemo);
+    if (!cuotasDemo || !unicoDemo) {
+      v.migrationWarnings.push(
+        'Algunos créditos de demostración se omitieron porque las condiciones actuales del cliente no los permiten.',
+      );
+    }
+
+    const productosCaja = disponibles.slice(0, 4);
+    const diasVenta = [0, 1, 3];
+    for (let i = 0; i < diasVenta.length; i++) {
+      const producto = productosCaja[i % productosCaja.length];
+      const cantidad = i === 1 ? 2 : 1;
+      const moneda = producto.monedaPrecio ?? 'PEN';
+      v.cash.push({
+        id: `VE-DEMO-${String(i + 1).padStart(3, '0')}`,
+        fecha: daysBefore(diasVenta[i]),
+        sucursalId: sucursal.sucursal_id,
+        sucursal: sucursal.nombre_sucursal,
+        items: [
+          {
+            productoId: producto.producto_id,
+            nombre: producto.nombre_producto,
+            cantidad,
+            moneda,
+            precio: producto.precio_contado,
+            total: r2(producto.precio_contado * cantidad),
+          },
+        ],
+        moneda,
+        total: r2(producto.precio_contado * cantidad),
+        demostracion: true,
+      });
+    }
+  }
+
   const read = (): State => {
     const raw = storage.getItem(stateKey);
     let v: State;
@@ -186,10 +380,32 @@ export function createLocalStore(
     }
     let changed = raw === null;
     if (raw === null && stateKey !== STORAGE_KEY) {
-      v.catalog = { clientes: [], productos: [], sucursales: [], proveedores: [] };
-      v.next = { clientes: 1, productos: 1, sucursales: 1, proveedores: 1 };
+      // Give each new business its own editable copy of the starter catalog.
+      // Do not import the first business's legacy sales or credit records.
       v.opening = {};
+      for (const c of v.catalog['clientes']) {
+        c.saldo_utilizado = 0;
+        c.credito_disponible = c.limite_credito;
+      }
       v.legacyImported = true;
+    }
+    if (stateKey !== STORAGE_KEY && v.starterDataVersion !== 1) {
+      const starterCatalog = initial().catalog;
+      for (const [table, key] of Object.entries(catalogos)) {
+        const existing = Array.isArray(v.catalog[table]) ? v.catalog[table] : [];
+        const knownIds = new Set(existing.map((row) => row[key]));
+        const defaults = starterCatalog[table] ?? [];
+        v.catalog[table] = [
+          ...existing,
+          ...defaults.filter((row) => !knownIds.has(row[key])).map((row) => structuredClone(row)),
+        ];
+        v.next[table] = Math.max(
+          v.next[table] ?? 1,
+          Math.max(0, ...v.catalog[table].map((row) => row[key])) + 1,
+        );
+      }
+      v.starterDataVersion = 1;
+      changed = true;
     }
     for (const c of v.catalog['clientes']) {
       const defaults =
@@ -229,6 +445,8 @@ export function createLocalStore(
       changed = true;
     }
     v.migrationWarnings ??= [];
+    v.purchases ??= [];
+    v.inventory ??= initial().inventory;
     if (!v.legacyImported) {
       const old = storage.getItem('tortishop-ventas-credito');
       if (old !== null) {
@@ -286,6 +504,11 @@ export function createLocalStore(
       v.legacyImported = true;
       changed = true;
     }
+    if (includeDemoData && v.demoDataVersion !== 1) {
+      if (!v.credits.length && !v.cash.length) cargarDatosDemostracion(v);
+      v.demoDataVersion = 1;
+      changed = true;
+    }
     if (changed) storage.setItem(stateKey, JSON.stringify(v));
     return v;
   };
@@ -299,6 +522,20 @@ export function createLocalStore(
   const commit = <T>(v: T): T => {
     storage.setItem(stateKey, JSON.stringify(state));
     return structuredClone(v);
+  };
+  const reduceStock = (productoId: number, sucursalId: number, cantidad: number) => {
+    const stock = state.inventory.find(
+      (row) => row.productoId === productoId && row.sucursalId === sucursalId,
+    );
+    check(stock, 'No hay stock registrado para este producto en la sucursal seleccionada');
+    check(stock.stock_actual >= cantidad, `Stock insuficiente para ${stock.producto}`);
+    stock.stock_actual -= cantidad;
+    stock.estado_stock =
+      stock.stock_actual === 0
+        ? 'Agotado'
+        : stock.stock_actual < stock.stock_minimo
+          ? 'Stock Bajo'
+          : 'Óptimo';
   };
   const validCatalog = (table: string, b: any, old: any) => {
     if (table === 'clientes') {
@@ -477,7 +714,12 @@ export function createLocalStore(
     if (p === '/login' && m === 'POST') {
       const usuario = typeof b?.usuario === 'string' ? normalizarUsuario(b.usuario) : '';
       const u = d.usuarios.find((u) => normalizarUsuario(u.usuario) === usuario);
-      if (!u || !(await validarClave(u, b?.clave))) throw Error('Credenciales incorrectas');
+      if (
+        !u ||
+        !['sistema', 'negocio', 'vendedor'].includes(u.rol) ||
+        !(await validarClave(u, b?.clave))
+      )
+        throw Error('Credenciales incorrectas');
       if (!u.hash) {
         Object.assign(u, await credencial(b.clave as string));
         delete u.clave;
@@ -490,42 +732,13 @@ export function createLocalStore(
       session.setItem(SESSION_KEY, u.usuario);
       return result({ usuario: u.usuario });
     }
-    if (p === '/register' && m === 'POST') {
-      const usuario =
-        typeof b?.usuario === 'string' ? normalizarUsuario(b.usuario) : '';
-      check(
-        str(usuario, 200) &&
-          str(b?.nombreNegocio, 100) &&
-          typeof b?.clave === 'string' &&
-          b.clave.length >= 8 &&
-          b.clave.length <= 200 &&
-          !d.usuarios.some((u) => normalizarUsuario(u.usuario) === usuario),
-        'Usuario, negocio o contraseña inválidos. La contraseña debe tener al menos 8 caracteres.',
-      );
-      const id = Math.max(0, ...d.negocios.map((n) => n.id)) + 1;
-      d.negocios.push({
-        id,
-        nombre: b.nombreNegocio.trim(),
-        giro: 'Comercio',
-        direccion: '',
-        estado: 'Activo',
-      });
-      d.usuarios.push({
-        usuario,
-        ...(await credencial(b.clave)),
-        rol: 'negocio',
-        negocio: id,
-      });
-      saveDirectory(d);
-      session.setItem(SESSION_KEY, usuario);
-      return result({ usuario });
-    }
     const username = session.getItem(SESSION_KEY);
     const found = d.usuarios.find(
       (u) => u.usuario === (username === '1' ? 'admin@tortishop.pe' : username),
     );
     if (!found) throw Error('Inicie sesión');
     account = found;
+    check(account.rol !== 'cliente', 'Acceso reservado para el personal de TortiShop');
     check(
       p === '/logout' ||
         account.rol === 'sistema' ||
@@ -654,20 +867,21 @@ export function createLocalStore(
         for (const c of list('clientes')) cerrar(c, mes);
     }
     if (p === '/usuarios' && account.rol === 'negocio' && m === 'POST') {
+      const usuario = typeof b?.usuario === 'string' ? normalizarUsuario(b.usuario) : '';
       check(
-        str(b.usuario) &&
+        str(usuario) &&
           str(b.clave) &&
           b.clave.length >= 8 &&
-          !d.usuarios.some((u) => u.usuario === b.usuario) &&
-          get('clientes', b.clienteId),
-        'Credenciales o cliente inválidos',
+          b.clave.length <= 200 &&
+            b.clienteId === undefined &&
+            !d.usuarios.some((u) => normalizarUsuario(u.usuario) === usuario),
+        'Usuario duplicado o contraseña inválida. Use una contraseña de 8 a 200 caracteres.',
       );
       d.usuarios.push({
-        usuario: b.usuario,
+        usuario,
         ...(await credencial(b.clave)),
-        rol: 'cliente',
+        rol: 'vendedor',
         negocio: account.negocio,
-        clienteId: b.clienteId,
       });
       saveDirectory(d);
       return result({ ok: true });
@@ -735,8 +949,89 @@ export function createLocalStore(
             })),
         );
       if (Object.hasOwn(catalogos, t)) return result(list(t));
-      if (Object.hasOwn(seeds, t))
-        return result(account.negocio === 1 ? seeds[t] : Array.isArray(seeds[t]) ? [] : seeds[t]);
+      if (t === 'inventario') return result(state.inventory);
+      if (t === 'compras') return result(state.purchases);
+      if (Object.hasOwn(seeds, t)) return result(seeds[t]);
+    }
+    if (p === '/compras' && m === 'GET') return result(state.purchases);
+    if (p === '/compras' && m === 'POST') {
+      check(['negocio', 'vendedor'].includes(account.rol), 'Acceso denegado');
+      const proveedor = get('proveedores', Number(b?.proveedorId));
+      const sucursal = get('sucursales', Number(b?.sucursalId));
+      check(proveedor?.estado === 'Activo', 'Seleccione un proveedor activo');
+      check(sucursal?.estado === 'Operativa', 'Seleccione una sucursal operativa');
+      check(
+        Array.isArray(b?.items) && b.items.length >= 1 && b.items.length <= 100,
+        'Agregue al menos un producto a la compra',
+      );
+      const items = b.items.map((item: any) => {
+        check(
+          item &&
+            idOk(item.productoId) &&
+            Number.isSafeInteger(item.cantidad) &&
+            item.cantidad >= 1 &&
+            item.cantidad <= 10000 &&
+            money(item.costoUnitario) &&
+            item.costoUnitario > 0,
+          'Producto, cantidad o costo unitario inválido',
+        );
+        const producto = get('productos', item.productoId);
+        check(producto, 'Producto inexistente');
+        return {
+          productoId: producto.producto_id,
+          sku: producto.sku,
+          producto: producto.nombre_producto,
+          cantidad: item.cantidad,
+          unidadCosto: item.costoUnitario,
+          moneda: producto.monedaPrecio ?? 'PEN',
+          total: r2(item.costoUnitario * item.cantidad),
+        };
+      });
+      check(items.every((item: any) => item.moneda === items[0].moneda), 'No mezcle monedas');
+      const total = r2(items.reduce((sum: number, item: any) => sum + item.total, 0));
+      check(money(total) && total > 0, 'Total de compra inválido');
+      const purchase = {
+        id: 'CO-' + crypto.randomUUID(),
+        fecha: today(),
+        proveedorId: proveedor.proveedor_id,
+        proveedor: proveedor.razon_social,
+        sucursalId: sucursal.sucursal_id,
+        sucursal: sucursal.nombre_sucursal,
+        items,
+        moneda: items[0].moneda,
+        total,
+        estado: 'Recibida',
+      };
+      for (const item of items) {
+        let stock = state.inventory.find(
+          (row) => row.productoId === item.productoId && row.sucursalId === sucursal.sucursal_id,
+        );
+        if (!stock) {
+          const producto = get('productos', item.productoId);
+          stock = {
+            inventario_id: Math.max(0, ...state.inventory.map((row) => row.inventario_id)) + 1,
+            sku: producto.sku,
+            producto: producto.nombre_producto,
+            categoria: producto.categoria_producto,
+            sucursal: sucursal.nombre_sucursal,
+            sucursalId: sucursal.sucursal_id,
+            productoId: producto.producto_id,
+            stock_actual: 0,
+            stock_minimo: 5,
+            unidad_medida: producto.unidad ?? 'Unidad',
+          };
+          state.inventory.push(stock);
+        }
+        stock.stock_actual += item.cantidad;
+        stock.estado_stock =
+          stock.stock_actual === 0
+            ? 'Agotado'
+            : stock.stock_actual < stock.stock_minimo
+              ? 'Stock Bajo'
+              : 'Óptimo';
+      }
+      state.purchases.push(purchase);
+      return result(commit(purchase));
     }
     const cat = p.match(/^\/catalog\/([a-z]+)(?:\/(\d+))?$/);
     if (cat && Object.hasOwn(catalogos, cat[1])) {
@@ -772,9 +1067,9 @@ export function createLocalStore(
     if (p === '/apertura' && m === 'GET') return result(state.opening);
     if (p === '/historico' && m === 'GET')
       return result({
-        creditos,
-        pagos,
-        ventas: ventas_pos_muestra,
+        creditos: account.negocio === 1 ? creditos : [],
+        pagos: account.negocio === 1 ? pagos : [],
+        ventas: account.negocio === 1 ? ventas_pos_muestra : [],
         dashboard,
         avisos: state.migrationWarnings,
       });
@@ -889,6 +1184,8 @@ export function createLocalStore(
       };
       const resultado = procesarVentaCredito(entrada);
       check(resultado.aprobada, resultado.motivo || 'Crédito rechazado');
+      if (articulos)
+        for (const item of articulos) reduceStock(item.productoId, s.sucursal_id, item.cantidad);
       const v = {
         id: 'CR-' + crypto.randomUUID(),
         clienteId: c.cliente_id,
@@ -966,6 +1263,7 @@ export function createLocalStore(
       );
       const total = r2(items.reduce((a: number, x: any) => a + x.total, 0));
       check(money(total), 'Total fuera de rango');
+      for (const item of items) reduceStock(item.productoId, s.sucursal_id, item.cantidad);
       const v = {
         id: 'VE-' + crypto.randomUUID(),
         fecha: today(),
@@ -1009,7 +1307,7 @@ async function execute<T>(url: string, method: string, body: unknown): Promise<T
         map.delete(k);
       },
     };
-    return createLocalStore(port, session, hoyLocal, true).request<T>(url, method, body);
+    return createLocalStore(port, session, hoyLocal, true, true).request<T>(url, method, body);
   });
   if (sessionValue !== previousSession) {
     if (sessionValue === null) sessionStorage.removeItem(SESSION_KEY);

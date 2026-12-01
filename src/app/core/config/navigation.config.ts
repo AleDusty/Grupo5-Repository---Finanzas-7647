@@ -14,14 +14,12 @@ export const TORTISHOP_NAV_ITEMS: NavItem[] = [
     route: '/compras',
     icon: '📦',
     section: 'OPERACIÓN COMERCIAL',
-    badge: 'Referencia',
   },
   {
     label: 'Inventario / Stock',
     route: '/inventario',
     icon: '📊',
     section: 'OPERACIÓN COMERCIAL',
-    badge: 'Referencia',
   },
   { label: 'Productos y Categorías', route: '/productos', icon: '🍰', section: 'CATÁLOGO Y RED' },
   {

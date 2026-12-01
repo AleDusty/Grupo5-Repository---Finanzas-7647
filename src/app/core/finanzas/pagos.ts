@@ -36,6 +36,7 @@ export interface VentaGuardada {
   creadaEn: string;
   pagos?: Pago[];
   legacy?: boolean;
+  demostracion?: boolean;
 }
 export function saldoVenta(v: VentaGuardada): number {
   return r2(

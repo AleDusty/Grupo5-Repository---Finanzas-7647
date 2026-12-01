@@ -63,20 +63,13 @@ import { hoyLocal } from '../../core/finanzas/motor-financiero';
     } @else {
       @if (perfil?.rol === 'negocio') {
         <section class="ts-card">
-          <h2>Crear acceso del cliente</h2>
-          <label
-            >Cliente
-            <select class="ts-select" [(ngModel)]="usuario.clienteId">
-              <option [ngValue]="0">Seleccione</option>
-              @for (c of clientes; track c.cliente_id) {
-                <option [ngValue]="c.cliente_id">{{ c.nombres_razon_social }}</option>
-              }
-            </select></label
-          ><label>Usuario <input class="ts-input" [(ngModel)]="usuario.usuario" /></label
+          <h2>Crear cuenta de vendedor</h2>
+          <p>Los clientes se registran como contactos y no necesitan usuario ni contraseña.</p>
+          <label>Usuario <input class="ts-input" [(ngModel)]="usuario.usuario" /></label
           ><label
             >Contraseña (mín. 8)
             <input class="ts-input" type="password" [(ngModel)]="usuario.clave" /></label
-          ><button class="ts-btn ts-btn-primary" (click)="crearUsuario()">Crear acceso</button>
+          ><button class="ts-btn ts-btn-primary" (click)="crearUsuario()">Crear vendedor</button>
         </section>
       }
       <section class="ts-card">

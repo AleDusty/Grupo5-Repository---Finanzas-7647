@@ -13,58 +13,24 @@ import { operacionLocal } from '../../core/services/local-store';
         <div class="ts-login-icon">🥐</div>
         <h1 class="ts-login-brand">TortiShop</h1>
         <p class="ts-login-subtitle">SISTEMA DE GESTIÓN COMERCIAL Y CRÉDITOS</p>
-        <p class="ts-login-desc">
-          {{ modo() === 'login' ? 'Ingresa tus credenciales para continuar' : 'Crea tu cuenta local' }}
-        </p>
+        <p class="ts-login-desc">Acceso exclusivo para administración y personal de ventas</p>
 
-        <div class="ts-login-tabs">
-          <button type="button" [class.active]="modo() === 'login'" (click)="cambiarModo('login')">
-            Iniciar sesión
+        <form (submit)="ingresar($event)" class="ts-login-form">
+          <div class="ts-field">
+            <label>Correo electrónico o usuario</label>
+            <input class="ts-input" type="text" name="usuario" autocomplete="username" required />
+          </div>
+          <div class="ts-field">
+            <label>Contraseña</label>
+            <input class="ts-input" type="password" name="clave" autocomplete="current-password" required />
+          </div>
+          <p class="ts-feedback" role="alert">{{ error() }}</p>
+          <button type="submit" [disabled]="ocupado()" class="ts-btn ts-btn-primary ts-btn-block">
+            Iniciar sesión →
           </button>
-          <button type="button" [class.active]="modo() === 'registro'" (click)="cambiarModo('registro')">
-            Crear cuenta
-          </button>
-        </div>
+        </form>
 
-        @if (modo() === 'login') {
-          <form (submit)="ingresar($event)" class="ts-login-form">
-            <div class="ts-field">
-              <label>Correo electrónico o usuario</label>
-              <input class="ts-input" type="text" name="usuario" autocomplete="username" required />
-            </div>
-            <div class="ts-field">
-              <label>Contraseña</label>
-              <input class="ts-input" type="password" name="clave" autocomplete="current-password" required />
-            </div>
-            <p class="ts-feedback" role="alert">{{ error() }}</p>
-            <button type="submit" [disabled]="ocupado()" class="ts-btn ts-btn-primary ts-btn-block">
-              Iniciar sesión →
-            </button>
-          </form>
-        } @else {
-          <form (submit)="registrar($event)" class="ts-login-form">
-            <div class="ts-field">
-              <label>Correo electrónico o usuario</label>
-              <input class="ts-input" type="text" name="usuario" autocomplete="username" required />
-            </div>
-            <div class="ts-field">
-              <label>Nombre del negocio</label>
-              <input class="ts-input" type="text" name="nombreNegocio" maxlength="100" required />
-            </div>
-            <div class="ts-field">
-              <label>Contraseña (mínimo 8 caracteres)</label>
-              <input class="ts-input" type="password" name="clave" autocomplete="new-password" minlength="8" required />
-            </div>
-            <div class="ts-field">
-              <label>Confirmar contraseña</label>
-              <input class="ts-input" type="password" name="confirmarClave" autocomplete="new-password" minlength="8" required />
-            </div>
-            <p class="ts-feedback" role="alert">{{ error() }}</p>
-            <button type="submit" [disabled]="ocupado()" class="ts-btn ts-btn-primary ts-btn-block">
-              Crear cuenta
-            </button>
-          </form>
-        }
+        <p class="ts-login-desc">Solicita una cuenta al administrador de tu negocio.</p>
 
         <div class="ts-version-pill">🎓 TortiShop v5.0 — Gestión financiera</div>
       </div>
@@ -198,12 +164,6 @@ export class LoginPageComponent {
 
   error = signal('');
   ocupado = signal(false);
-  modo = signal<'login' | 'registro'>('login');
-
-  cambiarModo(modo: 'login' | 'registro'): void {
-    this.error.set('');
-    this.modo.set(modo);
-  }
 
   async ingresar(event: Event): Promise<void> {
     event.preventDefault();
@@ -217,7 +177,7 @@ export class LoginPageComponent {
         clave: datos.get('clave'),
       });
       const p = await operacionLocal<any>('/session');
-      await this.router.navigate([p.rol === 'negocio' ? '/dashboard' : '/gestion']);
+      await this.router.navigate([p.rol === 'sistema' ? '/gestion' : '/dashboard']);
     } catch (e) {
       this.error.set((e as Error).message);
     } finally {
@@ -225,30 +185,4 @@ export class LoginPageComponent {
     }
   }
 
-  async registrar(event: Event): Promise<void> {
-    event.preventDefault();
-    if (this.ocupado()) return;
-    const form = event.target as HTMLFormElement;
-    const datos = new FormData(form);
-    const clave = datos.get('clave');
-    if (clave !== datos.get('confirmarClave')) {
-      this.error.set('Las contraseñas no coinciden.');
-      return;
-    }
-    this.ocupado.set(true);
-    this.error.set('');
-    try {
-      await operacionLocal('/register', 'POST', {
-        usuario: datos.get('usuario'),
-        nombreNegocio: datos.get('nombreNegocio'),
-        clave,
-      });
-      const p = await operacionLocal<any>('/session');
-      await this.router.navigate([p.rol === 'negocio' ? '/dashboard' : '/gestion']);
-    } catch (e) {
-      this.error.set((e as Error).message);
-    } finally {
-      this.ocupado.set(false);
-    }
-  }
 }

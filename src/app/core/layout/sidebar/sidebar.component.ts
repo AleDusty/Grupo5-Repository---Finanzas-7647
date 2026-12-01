@@ -202,7 +202,7 @@ export class SidebarComponent {
   constructor() {
     void operacionLocal<any>('/session')
       .then((p) => {
-        if (p.rol !== 'negocio') {
+        if (!['negocio', 'vendedor'].includes(p.rol)) {
           this.navItems = [
             {
               label: p.rol === 'sistema' ? 'Negocios' : 'Mi cuenta',

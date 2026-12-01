@@ -10,6 +10,7 @@ import { CreditoDetallePageComponent } from './features/creditos/credito-detalle
 import { GenericDataPageComponent } from './shared/components/generic-data-page.component';
 
 import { GestionComponent } from './features/administracion/gestion.component';
+import { CompraPageComponent } from './features/compras/compra-page.component';
 export const routes: Routes = [
   { path: '', redirectTo: 'login', pathMatch: 'full' },
   { path: 'login', component: LoginPageComponent },
@@ -32,7 +33,7 @@ export const routes: Routes = [
         const router = inject(Router);
         try {
           const p = await operacionLocal<any>('/session');
-          if (p.rol !== 'negocio' && !state.url.startsWith('/gestion'))
+          if (!['negocio', 'vendedor'].includes(p.rol) && !state.url.startsWith('/gestion'))
             return router.createUrlTree(['/gestion']);
           return true;
         } catch {
@@ -46,22 +47,7 @@ export const routes: Routes = [
       { path: 'ventas', component: VentaPosPageComponent },
       {
         path: 'compras',
-        component: GenericDataPageComponent,
-        data: {
-          title: 'Compras',
-          subtitle: 'Órdenes de compra y recepción de insumos.',
-          breadcrumb: 'Operación comercial · Compras',
-          file: 'compras',
-          columns: [
-            { key: 'compra_id', label: 'Código' },
-            { key: 'fecha', label: 'Fecha' },
-            { key: 'proveedor', label: 'Proveedor' },
-            { key: 'sucursal', label: 'Sucursal' },
-            { key: 'cantidad_items', label: 'Ítems' },
-            { key: 'monto_referencial', label: 'Monto' },
-            { key: 'estado', label: 'Estado' },
-          ],
-        },
+        component: CompraPageComponent,
       },
       {
         path: 'inventario',

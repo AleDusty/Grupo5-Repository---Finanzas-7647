@@ -13,31 +13,41 @@ class MemoryStorage {
     this.map.delete(k);
   }
 }
-test('Autenticación: registro local, acceso inválido y cambio de contraseña', async () => {
+test('Autenticación: acceso exclusivo al personal, alta de vendedor y cambio de contraseña', async () => {
   const storage = new MemoryStorage();
   const session = new MemoryStorage();
   const app = createLocalStore(storage, session);
 
-  await app.request('/register', 'POST', {
+  await assert.rejects(app.request('/register', 'POST', {
+    usuario: 'nuevo@ejemplo.test',
+    clave: 'ClaveNueva2026',
+  }));
+  await app.request('/login', 'POST', {
+    usuario: 'admin@tortishop.pe',
+    clave: 'TortiDemo2026',
+  });
+  await app.request('/usuarios', 'POST', {
     usuario: ' Nuevo@ejemplo.test ',
-    nombreNegocio: 'Mi tienda',
     clave: 'ClaveNueva2026',
   });
-  assert.equal((await app.request('/session')).usuario, 'nuevo@ejemplo.test');
   const directory = JSON.parse(storage.getItem('tortishop.directory.v5'));
   const account = directory.usuarios.find((user) => user.usuario === 'nuevo@ejemplo.test');
-  assert.equal(account.rol, 'negocio');
+  assert.equal(account.rol, 'vendedor');
   assert.equal(account.clave, undefined);
   assert.ok(account.hash);
 
   await assert.rejects(
-    app.request('/register', 'POST', {
+    app.request('/usuarios', 'POST', {
       usuario: 'NUEVO@ejemplo.test',
-      nombreNegocio: 'Duplicado',
       clave: 'OtraClave2026',
     }),
-    /inválidos/,
+    /duplicado/,
   );
+  await app.request('/logout', 'POST');
+  await app.request('/login', 'POST', {
+    usuario: 'nuevo@ejemplo.test',
+    clave: 'ClaveNueva2026',
+  });
   await assert.rejects(
     app.request('/password', 'POST', {
       claveActual: 'incorrecta',
@@ -61,7 +71,90 @@ test('Autenticación: registro local, acceso inválido y cambio de contraseña',
     usuario: 'NUEVO@ejemplo.test',
     clave: 'ClaveDistinta2026',
   });
-  assert.equal((await app.request('/session')).nombreNegocio, 'Mi tienda');
+  assert.equal((await app.request('/session')).nombreNegocio, 'Tortas Gaby');
+  directory.usuarios.push({
+    usuario: 'cliente@example.test',
+    clave: 'ClaveCliente2026',
+    rol: 'cliente',
+    negocio: 1,
+    clienteId: 1,
+  });
+  storage.setItem('tortishop.directory.v5', JSON.stringify(directory));
+  await app.request('/logout', 'POST');
+  await assert.rejects(
+    app.request('/login', 'POST', {
+      usuario: 'cliente@example.test',
+      clave: 'ClaveCliente2026',
+    }),
+    /Credenciales incorrectas/,
+  );
+});
+
+test('Compras: recepción actualiza inventario y permite controlar ventas posteriores', async () => {
+  const storage = new MemoryStorage();
+  const session = new MemoryStorage();
+  let app = createLocalStore(storage, session, () => '2026-12-31', true);
+  const req = (...args) => app.request(...args);
+  await req('/login', 'POST', { usuario: 'admin@tortishop.pe', clave: 'TortiDemo2026' });
+  const before = (await req('/data/inventario')).find(
+    (row) => row.productoId === 1 && row.sucursalId === 1,
+  );
+  assert.equal(before.stock_actual, 14);
+  const purchase = await req('/compras', 'POST', {
+    proveedorId: 1,
+    sucursalId: 1,
+    items: [{ productoId: 1, cantidad: 3, costoUnitario: 10.25 }],
+  });
+  assert.equal(purchase.total, 30.75);
+  assert.equal(purchase.estado, 'Recibida');
+  assert.equal(
+    (await req('/data/inventario')).find(
+      (row) => row.productoId === 1 && row.sucursalId === 1,
+    ).stock_actual,
+    17,
+  );
+  await req('/ventas-contado', 'POST', {
+    sucursalId: 1,
+    items: [{ productoId: 1, cantidad: 15 }],
+  });
+  await assert.rejects(
+    req('/ventas-contado', 'POST', {
+      sucursalId: 1,
+      items: [{ productoId: 1, cantidad: 3 }],
+    }),
+    /Stock insuficiente/,
+  );
+  app = createLocalStore(storage, session, () => '2026-12-31', true);
+  assert.equal((await req('/compras')).length, 1);
+  assert.equal(
+    (await req('/data/inventario')).find(
+      (row) => row.productoId === 1 && row.sucursalId === 1,
+    ).stock_actual,
+    2,
+  );
+});
+
+test('Datos de demostración se guardan una vez y permanecen aislados por negocio', async () => {
+  const storage = new MemoryStorage();
+  const session = new MemoryStorage();
+  const today = '2026-12-01';
+  let app = createLocalStore(storage, session, () => today, true, true);
+  const req = (...args) => app.request(...args);
+  await req('/login', 'POST', { usuario: 'admin@tortishop.pe', clave: 'TortiDemo2026' });
+  const credits = await req('/creditos');
+  const sales = await req('/ventas-contado');
+  assert.equal(credits.length, 2);
+  assert.equal(sales.length, 3);
+  assert.ok(credits.every((credit) => credit.demostracion));
+  assert.ok(sales.every((sale) => sale.demostracion));
+  assert.equal(credits[0].articulos.length, 2);
+  assert.equal(credits[0].pagos.length, 2);
+  assert.equal(credits[1].entrada.modalidad, 'unico');
+  assert.ok(storage.getItem('tortishop.local.v2').includes('CR-DEMO-CUOTAS-001'));
+
+  app = createLocalStore(storage, session, () => today, true, true);
+  assert.equal((await app.request('/creditos')).length, 2);
+  assert.equal((await app.request('/ventas-contado')).length, 3);
 });
 
 test('Almacenamiento local: sesión, catálogo, crédito, pagos, caja y recarga', async () => {
@@ -163,6 +256,11 @@ test('Almacenamiento local: sesión, catálogo, crédito, pagos, caja y recarga'
     { cuota: 1, fecha: '2026-10-26', monto: 347.74, metodo: 'Efectivo' },
     400,
   );
+  await req('/compras', 'POST', {
+    proveedorId: 1,
+    sucursalId: s.sucursal_id,
+    items: [{ productoId: prod.producto_id, cantidad: 5, costoUnitario: 20 }],
+  });
   const cash = await req(
     '/ventas-contado',
     'POST',
@@ -214,7 +312,7 @@ test('Inicio limpio; conserva proveedores y persiste cambios', async () => {
   assert.equal(refs.creditos.contratoActivo, null);
   assert.equal(refs.pagos.length, 0);
   assert.equal((await req('/creditos')).length, 0);
-  assert.equal((await req('/data/inventario')).length, 4);
+  assert.equal((await req('/data/inventario')).length, 6);
   assert.equal((await req('/data/sucursales')).length, 3);
   assert.equal((await req('/data/compras')).length, 0);
   assert.equal(refs.dashboard.ultimosMovimientos.length, 0);
@@ -299,7 +397,7 @@ test('Migra v2 y créditos de versión original sin repetir ni borrar operacione
   assert.equal((await req('/creditos')).length, 2);
 });
 
-test('V5: negocios separados, alta/baja, permisos y acceso cliente', async () => {
+test('V5: negocios separados, cuentas de vendedor y clientes sin credenciales', async () => {
   const mem = new MemoryStorage(),
     sess = new MemoryStorage();
   const app = createLocalStore(mem, sess, () => '2026-12-31', true);
@@ -314,11 +412,34 @@ test('V5: negocios separados, alta/baja, permisos y acceso cliente', async () =>
     clave: 'clave1234',
   });
   await assert.rejects(req('/data/clientes'));
+  mem.setItem(
+    `tortishop.local.v2.negocio.${biz.id}`,
+    JSON.stringify({
+      catalog: { clientes: [], productos: [], sucursales: [], proveedores: [] },
+      next: { clientes: 1, productos: 1, sucursales: 1, proveedores: 1 },
+      credits: [],
+      cash: [],
+      config: { diaCorte: 20, diaPago: 26, tipoTasa: 'TEA', tasaPct: 24, tnmPct: 15, cuotas: 3 },
+      opening: {},
+      legacyImported: true,
+      sampleBalancesCleared: true,
+      migrationWarnings: [],
+    }),
+  );
   await req('/logout', 'POST');
   await req('/login', 'POST', { usuario: 'barber', clave: 'clave1234' });
-  assert.deepEqual(await req('/data/clientes'), []);
-  assert.deepEqual(await req('/data/inventario'), []);
-  assert.deepEqual(await req('/data/sucursales'), []);
+  const starterClients = await req('/data/clientes');
+  assert.equal(starterClients.length, 8);
+  assert.equal((await req('/data/productos')).length, 6);
+  assert.equal((await req('/data/inventario')).length, 6);
+  assert.equal((await req('/data/sucursales')).length, 3);
+  assert.equal((await req('/creditos')).length, 0);
+  assert.equal((await req('/ventas-contado')).length, 0);
+  await req('/ventas-contado', 'POST', {
+    sucursalId: 1,
+    items: [{ productoId: 1, cantidad: 1 }],
+  });
+  assert.equal((await req('/ventas-contado')).length, 1);
   const c = await req('/catalog/clientes', 'POST', {
     nombres_razon_social: 'Cliente barbería',
     dni_ruc: '12345678',
@@ -328,20 +449,26 @@ test('V5: negocios separados, alta/baja, permisos y acceso cliente', async () =>
     estado: 'Activo',
     consentimiento: true,
   });
-  await req('/usuarios', 'POST', {
+  await assert.rejects(req('/usuarios', 'POST', {
     clienteId: c.cliente_id,
     usuario: 'clienteBarber',
     clave: 'clave1234',
+  }));
+  await req('/usuarios', 'POST', {
+    usuario: 'vendedorBarber',
+    clave: 'clave1234',
   });
   await req('/logout', 'POST');
-  await req('/login', 'POST', { usuario: 'clienteBarber', clave: 'clave1234' });
-  assert.equal((await req('/data/clientes')).length, 1);
-  await assert.rejects(req('/catalog/clientes', 'POST', {}));
-  await assert.rejects(req('/data/productos'));
+  await assert.rejects(req('/login', 'POST', { usuario: 'clienteBarber', clave: 'clave1234' }));
+  await req('/login', 'POST', { usuario: 'vendedorBarber', clave: 'clave1234' });
+  assert.equal((await req('/data/clientes')).length, 9);
+  assert.equal((await req('/data/productos')).length, 6);
   await req('/logout', 'POST');
   await req('/login', 'POST', { usuario: 'admin@tortishop.pe', clave: 'TortiDemo2026' });
   assert.equal((await req('/data/clientes')).length, 8);
-  assert.equal((await req('/data/inventario')).length, 4);
+  assert.equal((await req('/data/inventario')).length, 6);
+  assert.equal((await req('/ventas-contado')).length, 0);
+  assert.equal((await req('/creditos')).length, 0);
   await req('/logout', 'POST');
   await req('/login', 'POST', { usuario: 'sistema@tortishop.pe', clave: 'TortiSistema2026' });
   await req('/negocios', 'POST', { ...biz, estado: 'Inactivo' });
