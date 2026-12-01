@@ -134,6 +134,114 @@ test('Compras: recepción actualiza inventario y permite controlar ventas poster
   );
 });
 
+test('Inventario existente: completa sucursales faltantes conservando las existencias previas', async () => {
+  const storage = new MemoryStorage();
+  const app = createLocalStore(storage, new MemoryStorage());
+  await app.request('/login', 'POST', {
+    usuario: 'admin@tortishop.pe',
+    clave: 'TortiDemo2026',
+  });
+  await app.request('/data/inventario');
+  const savedState = JSON.parse(storage.getItem('tortishop.local.v2'));
+  savedState.inventory = savedState.inventory.filter((row) => row.sucursalId === 1);
+  storage.setItem('tortishop.local.v2', JSON.stringify(savedState));
+
+  const migrated = createLocalStore(storage, new MemoryStorage());
+  await migrated.request('/login', 'POST', {
+    usuario: 'admin@tortishop.pe',
+    clave: 'TortiDemo2026',
+  });
+  const inventory = await migrated.request('/data/inventario');
+  assert.equal(inventory.length, 6 * 3);
+  assert.equal(
+    inventory.find((row) => row.productoId === 1 && row.sucursalId === 1).stock_actual,
+    14,
+  );
+  assert.equal(
+    inventory.find((row) => row.productoId === 1 && row.sucursalId === 2).stock_actual,
+    0,
+  );
+  await assert.rejects(
+    migrated.request('/ventas-contado', 'POST', {
+      sucursalId: 2,
+      items: [{ productoId: 1, cantidad: 1 }],
+    }),
+    /Stock insuficiente/,
+  );
+});
+
+test('Ventas: cada sucursal descuenta únicamente su propio inventario', async () => {
+  const app = createLocalStore(new MemoryStorage(), new MemoryStorage());
+  const req = (...args) => app.request(...args);
+  await req('/login', 'POST', { usuario: 'admin@tortishop.pe', clave: 'TortiDemo2026' });
+  const inventario = await req('/data/inventario');
+  assert.equal(inventario.length, 6 * 3);
+
+  for (const sucursalId of [2, 3]) {
+    await req('/compras', 'POST', {
+      proveedorId: 1,
+      sucursalId,
+      items: [{ productoId: 1, cantidad: sucursalId === 2 ? 5 : 8, costoUnitario: 10 }],
+    });
+  }
+  await req('/ventas-contado', 'POST', {
+    sucursalId: 2,
+    items: [{ productoId: 1, cantidad: 2 }],
+  });
+  await req('/ventas-contado', 'POST', {
+    sucursalId: 3,
+    items: [{ productoId: 1, cantidad: 4 }],
+  });
+
+  const stockPorSucursal = (await req('/data/inventario'))
+    .filter((row) => row.productoId === 1)
+    .sort((a, b) => a.sucursalId - b.sucursalId);
+  assert.deepEqual(
+    stockPorSucursal.map(({ sucursalId, stock_actual }) => [sucursalId, stock_actual]),
+    [
+      [1, 14],
+      [2, 3],
+      [3, 4],
+    ],
+  );
+});
+
+test('Inventario: permite aumentar y disminuir stock sin aceptar existencias negativas', async () => {
+  const app = createLocalStore(new MemoryStorage(), new MemoryStorage());
+  const req = (...args) => app.request(...args);
+  await req('/login', 'POST', { usuario: 'admin@tortishop.pe', clave: 'TortiDemo2026' });
+  const stock = (await req('/data/inventario')).find((row) => row.inventario_id === 1);
+  assert.equal(stock.stock_actual, 14);
+
+  const aumentado = await req('/inventario/ajustar', 'POST', {
+    inventarioId: stock.inventario_id,
+    operacion: 'aumentar',
+    cantidad: 5,
+  });
+  assert.equal(aumentado.stock_actual, 19);
+  assert.equal(aumentado.estado_stock, 'Óptimo');
+
+  const disminuido = await req('/inventario/ajustar', 'POST', {
+    inventarioId: stock.inventario_id,
+    operacion: 'disminuir',
+    cantidad: 16,
+  });
+  assert.equal(disminuido.stock_actual, 3);
+  assert.equal(disminuido.estado_stock, 'Stock Bajo');
+  await assert.rejects(
+    req('/inventario/ajustar', 'POST', {
+      inventarioId: stock.inventario_id,
+      operacion: 'disminuir',
+      cantidad: 4,
+    }),
+    /no puede ser negativo/,
+  );
+  assert.equal(
+    (await req('/data/inventario')).find((row) => row.inventario_id === 1).stock_actual,
+    3,
+  );
+});
+
 test('Datos de demostración se guardan una vez y permanecen aislados por negocio', async () => {
   const storage = new MemoryStorage();
   const session = new MemoryStorage();
@@ -312,7 +420,7 @@ test('Inicio limpio; conserva proveedores y persiste cambios', async () => {
   assert.equal(refs.creditos.contratoActivo, null);
   assert.equal(refs.pagos.length, 0);
   assert.equal((await req('/creditos')).length, 0);
-  assert.equal((await req('/data/inventario')).length, 6);
+  assert.equal((await req('/data/inventario')).length, 18);
   assert.equal((await req('/data/sucursales')).length, 3);
   assert.equal((await req('/data/compras')).length, 0);
   assert.equal(refs.dashboard.ultimosMovimientos.length, 0);
@@ -431,7 +539,7 @@ test('V5: negocios separados, cuentas de vendedor y clientes sin credenciales', 
   const starterClients = await req('/data/clientes');
   assert.equal(starterClients.length, 8);
   assert.equal((await req('/data/productos')).length, 6);
-  assert.equal((await req('/data/inventario')).length, 6);
+  assert.equal((await req('/data/inventario')).length, 18);
   assert.equal((await req('/data/sucursales')).length, 3);
   assert.equal((await req('/creditos')).length, 0);
   assert.equal((await req('/ventas-contado')).length, 0);
@@ -466,7 +574,7 @@ test('V5: negocios separados, cuentas de vendedor y clientes sin credenciales', 
   await req('/logout', 'POST');
   await req('/login', 'POST', { usuario: 'admin@tortishop.pe', clave: 'TortiDemo2026' });
   assert.equal((await req('/data/clientes')).length, 8);
-  assert.equal((await req('/data/inventario')).length, 6);
+  assert.equal((await req('/data/inventario')).length, 18);
   assert.equal((await req('/ventas-contado')).length, 0);
   assert.equal((await req('/creditos')).length, 0);
   await req('/logout', 'POST');
@@ -511,7 +619,7 @@ test('V5: condiciones por cliente y modalidades del producto, pago consolidado y
     diaPago: 26,
     cuotas: 3,
     tipoTasa: 'TEA',
-    tasa: 0,
+    tasa: 0.36,
     tnm: 0,
     modalidad: 'cuotas',
   };
@@ -525,7 +633,7 @@ test('V5: condiciones por cliente y modalidades del producto, pago consolidado y
     productoId: 1,
     entrada: { ...entrada, modalidad: 'unico' },
   });
-  assert.equal(v.entrada.tipoTasa, 'TNA');
+  assert.equal(v.entrada.tipoTasa, 'TEA');
   assert.equal(v.entrada.tasa, 0.36);
   assert.equal(v.entrada.tipoMora, 'TEMORA');
   assert.equal(v.resultado.fechaPago, '2026-10-26');

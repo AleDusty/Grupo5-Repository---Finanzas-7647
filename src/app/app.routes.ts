@@ -8,6 +8,8 @@ import { VentaPosPageComponent } from './features/ventas/venta-pos-page.componen
 import { CreditoNuevaPageComponent } from './features/creditos/credito-nueva-page.component';
 import { CreditoDetallePageComponent } from './features/creditos/credito-detalle-page.component';
 import { GenericDataPageComponent } from './shared/components/generic-data-page.component';
+import { CompraPageComponent } from './features/compras/compra-page.component';
+import { InventarioPageComponent } from './features/inventario/inventario-page.component';
 
 import { GestionComponent } from './features/administracion/gestion.component';
 export const routes: Routes = [
@@ -44,26 +46,8 @@ export const routes: Routes = [
       { path: 'gestion', component: GestionComponent },
       { path: 'dashboard', component: DashboardPageComponent },
       { path: 'ventas', component: VentaPosPageComponent },
-      {
-        path: 'inventario',
-        component: GenericDataPageComponent,
-        data: {
-          title: 'Inventario / Stock',
-          subtitle: 'Control visual de existencias por sucursal.',
-          breadcrumb: 'Operación comercial · Inventario',
-          file: 'inventario',
-          columns: [
-            { key: 'sku', label: 'SKU' },
-            { key: 'producto', label: 'Producto' },
-            { key: 'categoria', label: 'Categoría' },
-            { key: 'sucursal', label: 'Sucursal' },
-            { key: 'stock_actual', label: 'Stock' },
-            { key: 'stock_minimo', label: 'Mínimo' },
-            { key: 'unidad_medida', label: 'Unidad' },
-            { key: 'estado_stock', label: 'Estado' },
-          ],
-        },
-      },
+      { path: 'compras', component: CompraPageComponent },
+      { path: 'inventario', component: InventarioPageComponent },
       {
         path: 'productos',
         component: GenericDataPageComponent,

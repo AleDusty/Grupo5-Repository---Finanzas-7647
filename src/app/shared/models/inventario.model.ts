@@ -1,5 +1,7 @@
 export interface ItemInventario {
     inventario_id: number;
+    productoId?: number;
+    sucursalId?: number;
     sku: string;
     producto: string;
     categoria: string;

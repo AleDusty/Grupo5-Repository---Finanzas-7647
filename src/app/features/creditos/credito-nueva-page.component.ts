@@ -248,14 +248,15 @@ const txt = (e: Event) => (e.target as HTMLInputElement).value;
                 <select
                   id="credito-tipo-tasa"
                   class="ts-select"
-                  [disabled]="!!cliente()"
                   [value]="tipoTasa()"
                   (change)="tipoTasa.set($any($event.target).value)"
                 >
                   <option value="TEA">TEA · efectiva anual</option>
                   <option value="TNA">TNA · nominal anual</option>
                 </select>
-                <small>La tasa pactada se aplica al saldo.</small>
+                <small>
+                  El porcentaje pactado se aplica al saldo; elige cómo interpretarlo para esta venta.
+                </small>
               </div>
               <div class="field-group">
                 <label for="credito-tasa">Tasa anual (%)</label>

@@ -39,73 +39,74 @@ const numericos = [
       }
     </app-page-header>
     @if (borrador) {
-      <section class="ts-card" style="margin-bottom:16px">
-        <h2>{{ indice < 0 ? 'Nuevo registro' : 'Editar registro' }}</h2>
-        <form (ngSubmit)="guardar()">
-          @for (c of campos; track c.key) {
-            <label style="display:block;margin-top:8px">{{ c.label }}</label>
-            <small style="display:block;color:var(--ts-text-secondary)">{{ ayuda(c.key) }}</small>
-            @if (c.key === 'imagen') {
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                (change)="cargarImagen($event)"
-              /><input
-                class="ts-input"
-                [name]="c.key"
-                [(ngModel)]="borrador[c.key]"
-                placeholder="URL HTTPS opcional"
-              />
-              @if (borrador[c.key]) {
-                <img [src]="borrador[c.key]" style="max-width:100px" alt="Imagen del artículo" />
-              }
-            } @else if (c.key === 'horaCorte') {
-              <input type="time" class="ts-input" [name]="c.key" [(ngModel)]="borrador[c.key]" />
-            } @else if (c.key === 'proveedorId') {
-              <select class="ts-select" [name]="c.key" [(ngModel)]="borrador[c.key]">
-                <option [ngValue]="0">Sin proveedor</option>
-                @for (p of proveedores; track p.proveedor_id) {
-                  <option [ngValue]="p.proveedor_id">{{ p.razon_social }}</option>
-                }
-              </select>
-            } @else if (opciones(c.key).length) {
-              <select class="ts-select" [name]="c.key" [(ngModel)]="borrador[c.key]">
-                @for (o of opciones(c.key); track o) {
-                  <option [value]="o">{{ o }}</option>
-                }
-              </select>
-            } @else if (esNumero(c.key)) {
-              <input
-                class="ts-input"
-                type="number"
-                min="0"
-                [step]="
-                  ['tasaPct', 'tnmPct'].includes(c.key)
-                    ? 0.0000001
-                    : ['diaPago', 'diaCorte', 'maxCuotas', 'stock_referencial'].includes(c.key)
-                      ? 1
-                      : 0.01
-                "
-                [name]="c.key"
-                [(ngModel)]="borrador[c.key]"
-                required
-              />
-            } @else {
-              <input class="ts-input" [name]="c.key" [(ngModel)]="borrador[c.key]" required />
+      <section class="ts-card record-editor">
+        <div class="editor-heading">
+          <div>
+            <h2>{{ indice < 0 ? 'Nuevo registro' : 'Editar registro' }}</h2>
+            @if (file === 'productos') {
+              <p>Completa la información esencial del producto.</p>
             }
-          }
+          </div>
+        </div>
+        <form (ngSubmit)="guardar()">
+          <div class="editor-fields">
+            @for (c of campos; track c.key) {
+              <label class="editor-field">
+                <span>{{ c.label }}</span>
+                @if (ayuda(c.key)) {
+                  <small>{{ ayuda(c.key) }}</small>
+                }
+                @if (c.key === 'horaCorte') {
+                  <input type="time" class="ts-input" [name]="c.key" [(ngModel)]="borrador[c.key]" />
+                } @else if (c.key === 'proveedorId') {
+                  <select class="ts-select" [name]="c.key" [(ngModel)]="borrador[c.key]">
+                    <option [ngValue]="0">Sin proveedor</option>
+                    @for (p of proveedores; track p.proveedor_id) {
+                      <option [ngValue]="p.proveedor_id">{{ p.razon_social }}</option>
+                    }
+                  </select>
+                } @else if (opciones(c.key).length) {
+                  <select class="ts-select" [name]="c.key" [(ngModel)]="borrador[c.key]">
+                    @for (o of opciones(c.key); track o) {
+                      <option [value]="o">{{ o }}</option>
+                    }
+                  </select>
+                } @else if (esNumero(c.key)) {
+                  <input
+                    class="ts-input"
+                    type="number"
+                    min="0"
+                    [step]="
+                      ['tasaPct', 'tnmPct'].includes(c.key)
+                        ? 0.0000001
+                        : ['diaPago', 'diaCorte', 'maxCuotas', 'stock_referencial'].includes(c.key)
+                          ? 1
+                          : 0.01
+                    "
+                    [name]="c.key"
+                    [(ngModel)]="borrador[c.key]"
+                    required
+                  />
+                } @else {
+                  <input class="ts-input" [name]="c.key" [(ngModel)]="borrador[c.key]" required />
+                }
+              </label>
+            }
+          </div>
           @if (file === 'clientes' && indice < 0) {
-            <label
-              ><input type="checkbox" name="consentimiento" [(ngModel)]="consentimiento" />
-              Consentimiento para registrar los datos</label
-            >
+            <label class="consent-field">
+              <input type="checkbox" name="consentimiento" [(ngModel)]="consentimiento" />
+              Consentimiento para registrar los datos
+            </label>
           }
-          <p>
-            <button class="ts-btn ts-btn-primary" type="submit" [disabled]="ocupado">
-              Guardar
+          <div class="editor-actions">
+            <button class="ts-btn ts-btn-secondary" type="button" (click)="borrador = null">
+              Cancelar
             </button>
-            <button class="ts-btn" type="button" (click)="borrador = null">Cancelar</button>
-          </p>
+            <button class="ts-btn ts-btn-primary" type="submit" [disabled]="ocupado">
+              {{ ocupado ? 'Guardando…' : 'Guardar' }}
+            </button>
+          </div>
         </form>
       </section>
     }
@@ -115,25 +116,80 @@ const numericos = [
       [footerText]="editable ? 'Registros locales' : 'Datos de referencia'"
       ><tr *ngFor="let row of rows(); index as i">
         <td *ngFor="let c of columns">
-          @if (file === 'productos' && c.key === 'nombre_producto' && row['imagen']) {
-            <img
-              [src]="row['imagen']"
-              alt="Imagen del artículo"
-              style="width:44px;height:44px;object-fit:cover;vertical-align:middle;margin-right:6px"
-            />
-          }
           {{ valor(row, c.key) }}
         </td>
         @if (editable) {
           <td>
-            <button class="ts-btn" (click)="editar(i)">Editar</button>
+            <button class="ts-btn ts-btn-secondary" (click)="editar(i)">Editar</button>
             @if (file === 'productos') {
-              <button class="ts-btn" (click)="eliminar(i)">Eliminar</button>
+              <button class="ts-btn ts-btn-ghost" (click)="eliminar(i)">Eliminar</button>
             }
           </td>
         }
       </tr></app-data-table
     >`,
+  styles: [
+    `
+      .record-editor {
+        max-width: 980px;
+        margin-bottom: 20px;
+        padding: 24px;
+      }
+      .editor-heading {
+        margin-bottom: 20px;
+      }
+      .editor-heading h2 {
+        font-size: 1.1rem;
+      }
+      .editor-heading p {
+        margin-top: 4px;
+        color: var(--ts-text-secondary);
+        font-size: 0.82rem;
+      }
+      .editor-fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      .editor-field {
+        display: grid;
+        align-content: start;
+        gap: 6px;
+        color: var(--ts-text-main);
+        font-size: 0.8rem;
+        font-weight: 700;
+      }
+      .editor-field small {
+        color: var(--ts-text-muted);
+        font-size: 0.72rem;
+        font-weight: 400;
+      }
+      .consent-field {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 18px;
+        color: var(--ts-text-secondary);
+        font-size: 0.82rem;
+      }
+      .editor-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 22px;
+        padding-top: 18px;
+        border-top: 1px solid var(--ts-border-subtle);
+      }
+      @media (max-width: 640px) {
+        .record-editor {
+          padding: 18px;
+        }
+        .editor-fields {
+          grid-template-columns: 1fr;
+        }
+      }
+    `,
+  ],
 })
 export class GenericDataPageComponent implements OnInit {
   cdr = inject(ChangeDetectorRef);
@@ -180,7 +236,6 @@ export class GenericDataPageComponent implements OnInit {
               descripcion: 'Descripción',
               unidad: 'Unidad de medida',
               proveedorId: 'Proveedor',
-              imagen: 'Imagen',
               pagoUnico: 'Permite pago único',
               pagoCuotas: 'Permite cuotas',
             }
@@ -205,24 +260,9 @@ export class GenericDataPageComponent implements OnInit {
           maxCuotas: 'Máximo de meses permitido (1–60).',
           moneda: 'Moneda del contrato; no se convierte automáticamente.',
           proveedorId: 'Seleccione proveedor cuando corresponda.',
-          imagen: 'Archivo PNG, JPEG o WebP o URL HTTPS.',
         } as Record<string, string>
-      )[k] ?? 'Ingrese o seleccione ' + k.replaceAll('_', ' ') + '.'
+      )[k] ?? ''
     );
-  }
-  cargarImagen(e: Event) {
-    const f = (e.target as HTMLInputElement).files?.[0];
-    if (!f) return;
-    if (f.size > 1400000) {
-      this.mensaje = 'Imagen demasiado grande';
-      return;
-    }
-    const r = new FileReader();
-    r.onload = () => {
-      if (this.borrador) this.borrador['imagen'] = String(r.result);
-      this.cdr.markForCheck();
-    };
-    r.readAsDataURL(f);
   }
   opciones(k: string): string[] {
     const opts: Record<string, string[]> = {
@@ -318,7 +358,7 @@ export class GenericDataPageComponent implements OnInit {
       for (const c of this.campos) {
         if (this.esNumero(c.key)) {
           if (!Number.isFinite(b[c.key]) || b[c.key] < 0) throw Error('Valor numérico inválido');
-        } else if (c.key !== 'imagen' && !String(b[c.key] ?? '').trim())
+        } else if (!String(b[c.key] ?? '').trim())
           throw Error('Complete ' + c.label);
       }
       const list = [...this.rows()];

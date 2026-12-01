@@ -1,4 +1,4 @@
-# TortiShop V6 — Grupo 5 / Finanzas e Ingeniería Económica (SI642)
+  # TortiShop V6 — Grupo 5 / Finanzas e Ingeniería Económica (SI642)
 
 Aplicación académica web **exclusivamente frontend**, Angular, TypeScript y Angular Material. La base de datos local es **SQLite mediante sql.js (WebAssembly)**, sin servidor de aplicación, API REST, Docker ni instalación de un gestor externo. Angular CLI sirve únicamente el frontend en desarrollo.
 

@@ -50,6 +50,34 @@ export interface LocalStoragePort {
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
 }
+function asegurarInventario(inventory: any[], products: any[], branches: any[]): boolean {
+  let changed = false;
+  for (const product of products) {
+    for (const branch of branches) {
+      let stock = inventory.find(
+        (row) => row.productoId === product.producto_id && row.sucursalId === branch.sucursal_id,
+      );
+      if (!stock) {
+        stock = {
+          inventario_id: Math.max(0, ...inventory.map((row) => row.inventario_id)) + 1,
+          sku: product.sku,
+          producto: product.nombre_producto,
+          categoria: product.categoria_producto,
+          sucursal: branch.nombre_sucursal,
+          sucursalId: branch.sucursal_id,
+          productoId: product.producto_id,
+          stock_actual: 0,
+          stock_minimo: 5,
+          unidad_medida: product.unidad ?? 'Unidad',
+          estado_stock: 'Agotado',
+        };
+        inventory.push(stock);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
 interface State {
   catalog: Record<string, any[]>;
   next: Record<string, number>;
@@ -85,28 +113,7 @@ function initial(): State {
       productoId: product?.producto_id,
     };
   });
-  for (const product of productos) {
-    if (stock.some((row) => row.productoId === product.producto_id)) continue;
-    const sucursal = sucursales[0];
-    stock.push({
-      inventario_id: Math.max(0, ...stock.map((row) => row.inventario_id)) + 1,
-      sku: product.sku,
-      producto: product.nombre_producto,
-      categoria: product.categoria_producto,
-      sucursal: sucursal.nombre_sucursal,
-      sucursalId: sucursal.sucursal_id,
-      productoId: product.producto_id,
-      stock_actual: product.stock_referencial,
-      stock_minimo: 5,
-      unidad_medida: 'Unidad',
-      estado_stock:
-        product.stock_referencial === 0
-          ? 'Agotado'
-          : product.stock_referencial < 5
-            ? 'Stock Bajo'
-            : 'Óptimo',
-    });
-  }
+  asegurarInventario(stock, productos, sucursales);
   return {
     catalog,
     next,
@@ -447,6 +454,8 @@ export function createLocalStore(
     v.migrationWarnings ??= [];
     v.purchases ??= [];
     v.inventory ??= initial().inventory;
+    if (asegurarInventario(v.inventory, v.catalog['productos'], v.catalog['sucursales']))
+      changed = true;
     if (!v.legacyImported) {
       const old = storage.getItem('tortishop-ventas-credito');
       if (old !== null) {
@@ -953,6 +962,30 @@ export function createLocalStore(
       if (t === 'compras') return result(state.purchases);
       if (Object.hasOwn(seeds, t)) return result(seeds[t]);
     }
+    if (p === '/inventario/ajustar' && m === 'POST') {
+      check(['negocio', 'vendedor'].includes(account.rol), 'Acceso denegado');
+      check(
+        idOk(b?.inventarioId) &&
+          Number.isSafeInteger(b?.cantidad) &&
+          b.cantidad >= 1 &&
+          b.cantidad <= 10000 &&
+          ['aumentar', 'disminuir'].includes(b?.operacion),
+        'Operación o cantidad de ajuste inválida',
+      );
+      const stock = state.inventory.find((row) => row.inventario_id === b.inventarioId);
+      check(stock, 'Registro de inventario inexistente');
+      const nuevoStock =
+        stock.stock_actual + (b.operacion === 'aumentar' ? b.cantidad : -b.cantidad);
+      check(Number.isSafeInteger(nuevoStock) && nuevoStock >= 0, 'El stock no puede ser negativo');
+      stock.stock_actual = nuevoStock;
+      stock.estado_stock =
+        nuevoStock === 0
+          ? 'Agotado'
+          : nuevoStock < stock.stock_minimo
+            ? 'Stock Bajo'
+            : 'Óptimo';
+      return result(commit(stock));
+    }
     if (p === '/compras' && m === 'GET') return result(state.purchases);
     if (p === '/compras' && m === 'POST') {
       check(['negocio', 'vendedor'].includes(account.rol), 'Acceso denegado');
@@ -1043,6 +1076,12 @@ export function createLocalStore(
         check(!id || old, 'Registro inexistente');
         const v = { ...validCatalog(t, b, old), [key]: id ?? state.next[t]++ };
         state.catalog[t] = [...list(t).filter((x) => x[key] !== id), v];
+        if (!id && ['productos', 'sucursales'].includes(t))
+          asegurarInventario(
+            state.inventory,
+            list('productos'),
+            list('sucursales'),
+          );
         return result(commit(v));
       }
       if (m === 'DELETE' && id && t === 'productos') {
@@ -1177,7 +1216,7 @@ export function createLocalStore(
         tipoMora: strict ? c.tipoMora : x.tipoMora,
         diaPago: strict ? c.diaPago : x.diaPago,
         cuotas: x.modalidad === 'unico' ? 1 : x.cuotas,
-        tipoTasa: strict ? c.tipoTasa : x.tipoTasa,
+        tipoTasa: x.tipoTasa,
         tasa: strict ? c.tasaPct / 100 : x.tasa,
         tnm: strict ? c.tnmPct / 100 : x.tnm,
         modalidad: x.modalidad,

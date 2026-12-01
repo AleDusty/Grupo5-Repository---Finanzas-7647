@@ -7,6 +7,7 @@ import { Producto } from '../../shared/models/producto.model';
 import { PageHeaderComponent } from '../../shared/components/page-header/page-header.component';
 import { operacionLocal } from '../../core/services/local-store';
 import { Sucursal } from '../../shared/models/sucursal.model';
+import { ItemInventario } from '../../shared/models/inventario.model';
 import { r2 } from '../../core/finanzas/motor-financiero';
 
 type ItemCarrito = {
@@ -57,7 +58,7 @@ type ItemCarrito = {
               @for (p of productos(); track p.producto_id) {
                 <option [ngValue]="p.producto_id">
                   {{ p.nombre_producto }} · {{ p.monedaPrecio || 'PEN' }}
-                  {{ p.precio_contado | number: '1.2-2' }}
+                  {{ p.precio_contado | number: '1.2-2' }} · Stock: {{ stockDisponible(p.producto_id) }}
                 </option>
               }
             </select>
@@ -373,6 +374,7 @@ export class VentaPosPageComponent implements OnInit {
   sucursalId = 0;
   json = inject(JsonDataService);
   productos = signal<Producto[]>([]);
+  inventario = signal<ItemInventario[]>([]);
   id = 0;
   cantidad = 1;
   mensaje = '';
@@ -390,12 +392,32 @@ export class VentaPosPageComponent implements OnInit {
       this.sucursales.set(s.filter((x) => x.estado === 'Operativa'));
       this.sucursalId = this.sucursales()[0]?.sucursal_id ?? 0;
     });
+    void this.cargarInventario();
     operacionLocal<any[]>('/ventas-contado')
       .then((v) => this.historial.set(v))
       .catch((e) => {
         this.mensaje = e.message;
         this.cdr.markForCheck();
       });
+  }
+
+  private async cargarInventario(): Promise<boolean> {
+    try {
+      this.inventario.set(await operacionLocal<ItemInventario[]>('/data/inventario'));
+      return true;
+    } catch (e) {
+      this.mensaje = (e as Error).message;
+      this.cdr.markForCheck();
+      return false;
+    }
+  }
+
+  stockDisponible(productoId: number): number {
+    return (
+      this.inventario().find(
+        (item) => item.productoId === productoId && item.sucursalId === this.sucursalId,
+      )?.stock_actual ?? 0
+    );
   }
 
   agregar() {
@@ -410,6 +432,10 @@ export class VentaPosPageComponent implements OnInit {
       return;
     }
     const existente = this.carrito().find((item) => item.productoId === p.producto_id);
+    if ((existente?.cantidad ?? 0) + this.cantidad > this.stockDisponible(p.producto_id)) {
+      this.mensaje = `Stock insuficiente para ${p.nombre_producto} en esta sucursal.`;
+      return;
+    }
     if (existente && existente.cantidad + this.cantidad > 10000) {
       this.mensaje = 'La cantidad máxima por producto es 10 000.';
       return;
@@ -441,6 +467,15 @@ export class VentaPosPageComponent implements OnInit {
   }
 
   cambiarCantidad(productoId: number, cambio: number) {
+    const item = this.carrito().find((current) => current.productoId === productoId);
+    if (
+      item &&
+      cambio > 0 &&
+      item.cantidad + cambio > this.stockDisponible(productoId)
+    ) {
+      this.mensaje = `Stock insuficiente para ${item.nombre} en esta sucursal.`;
+      return;
+    }
     this.carrito.update((items) =>
       items
         .map((item) => {
@@ -452,6 +487,7 @@ export class VentaPosPageComponent implements OnInit {
         })
         .filter((item): item is ItemCarrito => item !== null),
     );
+    this.mensaje = '';
   }
 
   quitar(productoId: number) {
@@ -473,7 +509,9 @@ export class VentaPosPageComponent implements OnInit {
       });
       this.historial.update((l) => [...l, v]);
       this.carrito.set([]);
-      this.mensaje = 'Venta registrada correctamente.';
+      this.mensaje = (await this.cargarInventario())
+        ? 'Venta registrada correctamente.'
+        : 'Venta registrada, pero no se pudo actualizar la vista del stock.';
     } catch (e) {
       this.mensaje = (e as Error).message;
     } finally {
