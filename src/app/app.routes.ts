@@ -10,7 +10,6 @@ import { CreditoDetallePageComponent } from './features/creditos/credito-detalle
 import { GenericDataPageComponent } from './shared/components/generic-data-page.component';
 
 import { GestionComponent } from './features/administracion/gestion.component';
-import { CompraPageComponent } from './features/compras/compra-page.component';
 export const routes: Routes = [
   { path: '', redirectTo: 'login', pathMatch: 'full' },
   { path: 'login', component: LoginPageComponent },
@@ -45,10 +44,6 @@ export const routes: Routes = [
       { path: 'gestion', component: GestionComponent },
       { path: 'dashboard', component: DashboardPageComponent },
       { path: 'ventas', component: VentaPosPageComponent },
-      {
-        path: 'compras',
-        component: CompraPageComponent,
-      },
       {
         path: 'inventario',
         component: GenericDataPageComponent,
