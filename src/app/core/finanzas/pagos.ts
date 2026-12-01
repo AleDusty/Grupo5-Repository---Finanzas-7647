@@ -23,6 +23,13 @@ export interface VentaGuardada {
   clienteNombre: string;
   producto: string;
   productoId?: number;
+  articulos?: {
+    productoId: number;
+    nombre: string;
+    cantidad: number;
+    precioUnitario: number;
+    total: number;
+  }[];
   sucursalId?: number;
   entrada: EntradaVenta;
   resultado: ResultadoVenta;

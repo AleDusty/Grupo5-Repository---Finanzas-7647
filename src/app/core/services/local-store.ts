@@ -148,6 +148,7 @@ export function createLocalStore(
   let stateKey = STORAGE_KEY;
   const saveDirectory = (d: ReturnType<typeof directory>) =>
     storage.setItem(directoryKey, JSON.stringify(d));
+  const normalizarUsuario = (usuario: string) => usuario.trim().toLowerCase();
   async function hashClave(clave: string, sal: string) {
     const enc = new TextEncoder();
     const key = await crypto.subtle.importKey('raw', enc.encode(clave), 'PBKDF2', false, [
@@ -163,6 +164,12 @@ export function createLocalStore(
   async function credencial(clave: string) {
     const sal = crypto.randomUUID();
     return { sal, hash: await hashClave(clave, sal) };
+  }
+  async function validarClave(u: Account, clave: unknown): Promise<boolean> {
+    if (typeof clave !== 'string' || clave.length > 200) return false;
+    return u.hash && u.sal
+      ? (await hashClave(clave, u.sal)) === u.hash
+      : u.clave === clave;
   }
 
   const read = (): State => {
@@ -468,16 +475,11 @@ export function createLocalStore(
     const m = method;
     const d = directory();
     if (p === '/login' && m === 'POST') {
-      const u = d.usuarios.find((u) => u.usuario === b?.usuario);
-      if (
-        !u ||
-        typeof b?.clave !== 'string' ||
-        b.clave.length > 200 ||
-        !(u.hash && u.sal ? (await hashClave(b.clave, u.sal)) === u.hash : u.clave === b.clave)
-      )
-        throw Error('Credenciales incorrectas');
+      const usuario = typeof b?.usuario === 'string' ? normalizarUsuario(b.usuario) : '';
+      const u = d.usuarios.find((u) => normalizarUsuario(u.usuario) === usuario);
+      if (!u || !(await validarClave(u, b?.clave))) throw Error('Credenciales incorrectas');
       if (!u.hash) {
-        Object.assign(u, await credencial(b.clave));
+        Object.assign(u, await credencial(b.clave as string));
         delete u.clave;
         saveDirectory(d);
       }
@@ -485,8 +487,38 @@ export function createLocalStore(
         u.rol === 'sistema' || d.negocios.some((n) => n.id === u.negocio && n.estado === 'Activo'),
         'Negocio inactivo',
       );
-      session.setItem(SESSION_KEY, b.usuario);
-      return result({ usuario: b.usuario });
+      session.setItem(SESSION_KEY, u.usuario);
+      return result({ usuario: u.usuario });
+    }
+    if (p === '/register' && m === 'POST') {
+      const usuario =
+        typeof b?.usuario === 'string' ? normalizarUsuario(b.usuario) : '';
+      check(
+        str(usuario, 200) &&
+          str(b?.nombreNegocio, 100) &&
+          typeof b?.clave === 'string' &&
+          b.clave.length >= 8 &&
+          b.clave.length <= 200 &&
+          !d.usuarios.some((u) => normalizarUsuario(u.usuario) === usuario),
+        'Usuario, negocio o contraseña inválidos. La contraseña debe tener al menos 8 caracteres.',
+      );
+      const id = Math.max(0, ...d.negocios.map((n) => n.id)) + 1;
+      d.negocios.push({
+        id,
+        nombre: b.nombreNegocio.trim(),
+        giro: 'Comercio',
+        direccion: '',
+        estado: 'Activo',
+      });
+      d.usuarios.push({
+        usuario,
+        ...(await credencial(b.clave)),
+        rol: 'negocio',
+        negocio: id,
+      });
+      saveDirectory(d);
+      session.setItem(SESSION_KEY, usuario);
+      return result({ usuario });
     }
     const username = session.getItem(SESSION_KEY);
     const found = d.usuarios.find(
@@ -510,6 +542,22 @@ export function createLocalStore(
       });
     if (p === '/logout' && m === 'POST') {
       session.removeItem(SESSION_KEY);
+      return result({ ok: true });
+    }
+    if (p === '/password' && m === 'POST') {
+      check(
+        await validarClave(account, b?.claveActual),
+        'La contraseña actual es incorrecta.',
+      );
+      check(
+        typeof b?.claveNueva === 'string' &&
+          b.claveNueva.length >= 8 &&
+          b.claveNueva.length <= 200,
+        'La nueva contraseña debe tener entre 8 y 200 caracteres.',
+      );
+      Object.assign(account, await credencial(b.claveNueva));
+      delete account.clave;
+      saveDirectory(d);
       return result({ ok: true });
     }
     if (p === '/negocios' && account.rol === 'sistema') {
@@ -751,10 +799,64 @@ export function createLocalStore(
         x && money(x.monto) && x.monto > 0 && ['unico', 'cuotas'].includes(x.modalidad),
         'Importe o modalidad inválidos',
       );
+      let articulos:
+        | { productoId: number; nombre: string; cantidad: number; precioUnitario: number; total: number }[]
+        | undefined;
+      if (b.articulos !== undefined) {
+        check(
+          Array.isArray(b.articulos) && b.articulos.length >= 1 && b.articulos.length <= 100,
+          'Agregue al menos un producto válido.',
+        );
+        const lineas: {
+          productoId: number;
+          nombre: string;
+          cantidad: number;
+          precioUnitario: number;
+          total: number;
+        }[] = b.articulos.map((item: any) => {
+          check(
+            item &&
+              idOk(item.productoId) &&
+              Number.isSafeInteger(item.cantidad) &&
+              item.cantidad >= 1 &&
+              item.cantidad <= 10000,
+            'Producto o cantidad inválidos.',
+          );
+          const producto = get('productos', item.productoId);
+          check(
+            producto?.estado_disponibilidad === 'Disponible',
+            'Uno de los productos no está disponible.',
+          );
+          check(
+            (producto.monedaPrecio ?? 'PEN') === (c.moneda ?? 'PEN'),
+            'La moneda de todos los productos debe coincidir con la del crédito.',
+          );
+          check(
+            x.modalidad === 'unico' ? producto.pagoUnico !== 'No' : producto.pagoCuotas !== 'No',
+            'La modalidad elegida no está permitida para uno de los productos.',
+          );
+          const precioUnitario = producto.precio_credito;
+          check(money(precioUnitario) && precioUnitario > 0, 'Precio de producto inválido.');
+          return {
+            productoId: producto.producto_id,
+            nombre: producto.nombre_producto,
+            cantidad: item.cantidad,
+            precioUnitario,
+            total: r2(precioUnitario * item.cantidad),
+          };
+        });
+        check(
+          r2(lineas.reduce((sum, item) => sum + item.total, 0)) === x.monto,
+          'El importe no coincide con el total de los productos seleccionados.',
+        );
+        articulos = lineas;
+      }
       check(x.fechaCompra <= today(), 'Fecha futura no permitida');
       if (strict) {
         check(
-          !prod || prod.monedaPrecio === c.moneda,
+          b.articulos !== undefined ||
+            !prod ||
+            prod.monedaPrecio === c.moneda,
           'La moneda del artículo debe coincidir con la del crédito',
         );
         check(
@@ -762,7 +864,9 @@ export function createLocalStore(
           'Excede máximo de cuotas pactado',
         );
         check(
-          !prod || (x.modalidad === 'unico' ? prod.pagoUnico === 'Sí' : prod.pagoCuotas === 'Sí'),
+          b.articulos !== undefined ||
+            !prod ||
+            (x.modalidad === 'unico' ? prod.pagoUnico === 'Sí' : prod.pagoCuotas === 'Sí'),
           'Modalidad no permitida para el artículo',
         );
       }
@@ -789,8 +893,12 @@ export function createLocalStore(
         id: 'CR-' + crypto.randomUUID(),
         clienteId: c.cliente_id,
         clienteNombre: c.nombres_razon_social,
-        producto: prod?.nombre_producto || 'Consumo libre',
-        productoId: prod?.producto_id,
+        producto:
+          articulos?.map((item) => `${item.nombre} × ${item.cantidad}`).join(', ') ||
+          prod?.nombre_producto ||
+          'Consumo libre',
+        productoId: articulos?.length === 1 ? articulos[0].productoId : prod?.producto_id,
+        articulos,
         sucursalId: s.sucursal_id,
         sucursalNombre: s.nombre_sucursal,
         entrada,

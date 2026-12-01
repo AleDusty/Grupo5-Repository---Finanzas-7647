@@ -25,6 +25,7 @@ export class VentaCreditoService {
     const nueva = await operacionLocal<VentaGuardada>('/creditos', 'POST', {
       clienteId: v.clienteId,
       productoId: v.productoId,
+      articulos: v.articulos,
       sucursalId: v.sucursalId,
       entrada: v.entrada,
     });

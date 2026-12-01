@@ -40,5 +40,4 @@ export const TORTISHOP_NAV_ITEMS: NavItem[] = [
     icon: '📑',
     section: 'CRÉDITOS Y CUENTAS',
   },
-  { label: 'Pagos', route: '/pagos', icon: '💵', section: 'CRÉDITOS Y CUENTAS' },
 ];

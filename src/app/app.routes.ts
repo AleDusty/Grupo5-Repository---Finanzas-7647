@@ -159,7 +159,7 @@ export const routes: Routes = [
           ],
         },
       },
-      { path: 'pagos', component: CreditoDetallePageComponent },
+      { path: 'pagos', redirectTo: 'creditos/detalle', pathMatch: 'full' },
       { path: 'creditos/nueva', component: CreditoNuevaPageComponent },
       { path: 'creditos/detalle', component: CreditoDetallePageComponent },
     ],

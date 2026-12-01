@@ -18,7 +18,7 @@ Abrir http://localhost:4200. Si PowerShell bloquea npm.ps1, ejecutar `npm.cmd ci
 | admin@tortishop.pe | TortiDemo2026 | Administrador de Tortas Gaby |
 | sistema@tortishop.pe | TortiSistema2026 | Administrador del sistema |
 
-Las cuentas de clientes y administradores de otros negocios se crean desde la pantalla de gestión. Las contraseñas creadas se guardan con sal y PBKDF2-SHA256. La autenticación y los permisos son **una simulación académica local**, no una barrera de seguridad de producción: el usuario que controla el navegador puede modificar código o datos. No introducir información personal real.
+Se puede crear una cuenta de negocio desde **Crear cuenta** en el inicio de sesión; el registro crea un espacio de negocio local. Las cuentas de clientes y los negocios administrados también se pueden crear desde la pantalla de gestión. Una vez dentro, el botón **Cambiar contraseña** permite actualizar la clave comprobando primero la contraseña actual. Las contraseñas se guardan con sal y PBKDF2-SHA256, nunca en texto plano. El acceso rechaza usuarios o contraseñas incorrectos. La autenticación y los permisos son **una simulación académica local**, no una barrera de seguridad de producción: el usuario que controla el navegador puede modificar código o datos. No introducir información personal real.
 
 ## Demostración
 

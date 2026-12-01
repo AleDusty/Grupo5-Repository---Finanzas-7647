@@ -14,6 +14,7 @@ import {
   ResultadoVenta,
   procesarVentaCredito,
   hoyLocal,
+  r2,
 } from '../../core/finanzas/motor-financiero';
 
 const hoy = hoyLocal;
@@ -32,159 +33,297 @@ const txt = (e: Event) => (e.target as HTMLInputElement).value;
     />
 
     <div class="credito-grid">
-      <section class="ts-card">
-        <h2>Datos de la venta</h2>
-
-        <label>Sucursal</label
-        ><select class="ts-select" [value]="sucursalId()" (change)="sucursalId.set(num($event))">
-          <option value="0">Seleccione sucursal</option>
-          @for (s of sucursales(); track s.sucursal_id) {
-            <option [value]="s.sucursal_id">{{ s.nombre_sucursal }}</option>
-          }
-        </select>
-        <label>Cliente</label>
-        <select class="ts-select" (change)="seleccionarCliente(num($event))">
-          <option value="0">— Selecciona —</option>
-          @for (c of clientes(); track c.cliente_id) {
-            <option [value]="c.cliente_id">{{ c.nombres_razon_social }}</option>
-          }
-        </select>
-
-        <label>Producto</label>
-        <select
-          class="ts-select"
-          (change)="productoId.set(num($event)); monto.set(precioProducto())"
-        >
-          <option value="0">Consumo libre / importe manual</option>
-          @for (p of productos(); track p.producto_id) {
-            <option [value]="p.producto_id">
-              {{ p.icono }} {{ p.nombre_producto }} ({{ p.monedaPrecio || 'PEN' }}
-              {{ p.precio_credito }})
-            </option>
-          }
-        </select>
-
-        <label>Monto del consumo ({{ cliente()?.moneda || 'PEN' }})</label>
-        <input
-          class="ts-input"
-          type="number"
-          min="0"
-          step="0.01"
-          [value]="monto()"
-          (input)="monto.set(num($event))"
-        />
-
-        <label>Hora de compra</label
-        ><input
-          class="ts-input"
-          type="time"
-          [value]="horaCompra()"
-          (input)="horaCompra.set(txt($event))"
-        /><small>Corte pactado: {{ cliente()?.horaCorte }}</small
-        ><label>Fecha de compra</label><small>No se permiten fechas futuras.</small>
-        <input
-          class="ts-input"
-          type="date"
-          [max]="hoy()"
-          [value]="fechaCompra()"
-          (input)="fechaCompra.set(txt($event))"
-        />
-
-        <div class="fila">
+      <section class="ts-card form-card">
+        <div class="form-card-heading">
           <div>
-            <label>Día de corte</label
-            ><small>Después del corte se traslada al mes siguiente.</small>
-            <input
-              class="ts-input"
-              type="number"
-              min="1"
-              max="31"
-              [disabled]="!!cliente()"
-              [value]="diaCorte()"
-              (input)="diaCorte.set(num($event))"
-            />
+            <span class="eyebrow">Nueva operación</span>
+            <h2>Datos de la venta</h2>
           </div>
-          <div>
-            <label>Día de pago</label>
-            <input
-              class="ts-input"
-              type="number"
-              min="1"
-              max="31"
-              [disabled]="!!cliente()"
-              [value]="diaPago()"
-              (input)="diaPago.set(num($event))"
-            />
+          <span class="step-badge">01</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="credito-sucursal">Sucursal</label>
+            <select id="credito-sucursal" class="ts-select" [value]="sucursalId()" (change)="sucursalId.set(num($event))">
+              <option value="0">Seleccione sucursal</option>
+              @for (s of sucursales(); track s.sucursal_id) {
+                <option [value]="s.sucursal_id">{{ s.nombre_sucursal }}</option>
+              }
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="credito-cliente">Cliente</label>
+            <select id="credito-cliente" class="ts-select" (change)="seleccionarCliente(num($event))">
+              <option value="0">Selecciona un cliente</option>
+              @for (c of clientes(); track c.cliente_id) {
+                <option [value]="c.cliente_id">{{ c.nombres_razon_social }}</option>
+              }
+            </select>
           </div>
         </div>
 
-        <label>Modalidad</label
-        ><select class="ts-select" (change)="modalidad.set($any($event.target).value)">
-          <option value="cuotas">Cuotas</option>
-          <option value="unico">Pago único</option></select
-        ><label>Mora anual (%) · {{ cliente()?.tipoMora || 'TNM' }}</label
-        ><input
-          class="ts-input"
-          type="number"
-          min="0"
-          max="100"
-          step="0.01"
-          [disabled]="!!cliente()"
-          [value]="tnm()"
-          (input)="tnm.set(num($event))"
-        />
-        <div class="fila">
-          <div>
-            <label>N.º de cuotas</label
-            ><small>Máximo pactado: {{ cliente()?.maxCuotas || 60 }}.</small>
-            <input
-              class="ts-input"
-              type="number"
-              min="1"
-              [max]="cliente()?.maxCuotas || 60"
-              [disabled]="modalidad() === 'unico'"
-              [value]="cuotas()"
-              (input)="cuotas.set(num($event))"
-            />
+        <div class="product-section">
+          <div class="product-section-heading">
+            <div>
+              <span class="eyebrow">Detalle de compra</span>
+              <h3>Productos del crédito</h3>
+            </div>
+            <span class="item-count">{{ articulos().length }} en la venta</span>
           </div>
-          <div>
-            <label>Tipo de tasa</label
-            ><small>TEA efectiva anual o TNA con capitalización diaria.</small>
+          <label for="credito-producto">Agregar producto</label>
+          <div class="product-picker">
             <select
+              id="credito-producto"
               class="ts-select"
-              [disabled]="!!cliente()"
-              [value]="tipoTasa()"
-              (change)="tipoTasa.set($any($event.target).value)"
+              [value]="productoId()"
+              (change)="productoId.set(num($event))"
             >
-              <option value="TEA">TEA</option>
-              <option value="TNA">TNA (cap. diaria)</option>
+              <option value="0">Consumo libre / importe manual</option>
+              @for (p of productos(); track p.producto_id) {
+                <option [value]="p.producto_id">
+                  {{ p.icono }} {{ p.nombre_producto }} · {{ p.monedaPrecio || 'PEN' }}
+                  {{ p.precio_credito | number: '1.2-2' }}
+                </option>
+              }
             </select>
+            @if (productoId()) {
+              <input
+                class="ts-input product-quantity"
+                aria-label="Cantidad del producto"
+                type="number"
+                min="1"
+                max="10000"
+                [value]="cantidadProducto()"
+                (input)="cantidadProducto.set(num($event))"
+              />
+              <button type="button" class="ts-btn ts-btn-secondary" (click)="agregarProducto()">
+                Agregar
+              </button>
+            }
           </div>
-          <div>
-            <label>Tasa (%)</label>
+
+          @if (articulos().length) {
+            <div class="credit-cart">
+              @for (item of articulos(); track item.productoId) {
+                <div class="credit-cart-row">
+                  <div class="credit-cart-name">
+                    <strong>{{ item.nombre }}</strong>
+                    <small>{{ monedaItem(item.productoId) }} {{ item.precioUnitario | number: '1.2-2' }} c/u</small>
+                  </div>
+                  <div class="quantity-controls">
+                    <button type="button" (click)="cambiarCantidad(item.productoId, -1)" [attr.aria-label]="'Reducir ' + item.nombre">−</button>
+                    <span>{{ item.cantidad }}</span>
+                    <button type="button" (click)="cambiarCantidad(item.productoId, 1)" [attr.aria-label]="'Aumentar ' + item.nombre">+</button>
+                  </div>
+                  <strong>{{ cliente()?.moneda || 'PEN' }} {{ item.total | number: '1.2-2' }}</strong>
+                  <button type="button" class="remove-item" (click)="quitarProducto(item.productoId)" [attr.aria-label]="'Quitar ' + item.nombre">Quitar</button>
+                </div>
+              }
+              <div class="credit-cart-total">
+                <span>Total de productos</span>
+                <strong>{{ cliente()?.moneda || 'PEN' }} {{ totalArticulos() | number: '1.2-2' }}</strong>
+              </div>
+            </div>
+          } @else {
+            <label for="credito-monto">Monto del consumo manual ({{ cliente()?.moneda || 'PEN' }})</label>
             <input
+              id="credito-monto"
               class="ts-input"
               type="number"
               min="0"
-              max="100"
               step="0.01"
-              [disabled]="!!cliente()"
-              [value]="tasaPct()"
-              (input)="tasaPct.set(num($event))"
+              [value]="monto()"
+              (input)="monto.set(num($event))"
             />
+          }
+        </div>
+
+        <div class="form-grid date-grid">
+          <div class="field-group">
+            <label for="credito-hora">Hora de compra</label>
+            <input id="credito-hora" class="ts-input" type="time" [value]="horaCompra()" (input)="horaCompra.set(txt($event))" />
+            <small>Corte del cliente: {{ cliente()?.horaCorte || '23:59' }}</small>
+          </div>
+          <div class="field-group">
+            <label for="credito-fecha">Fecha de compra</label>
+            <input id="credito-fecha" class="ts-input" type="date" [max]="hoy()" [value]="fechaCompra()" (input)="fechaCompra.set(txt($event))" />
+            <small>No se permiten fechas futuras.</small>
           </div>
         </div>
-        <button
-          class="ts-btn ts-btn-secondary"
-          (click)="guardarConfig()"
-          [disabled]="ocupado() || !!cliente()"
-        >
-          Guardar condiciones predeterminadas
-        </button>
+
+        <section class="conditions-panel" aria-labelledby="conditions-title">
+          <div class="conditions-heading">
+            <div>
+              <span class="eyebrow">Configuración financiera</span>
+              <h3 id="conditions-title">Condiciones del crédito</h3>
+            </div>
+            @if (cliente()) {
+              <span class="locked-badge">Pactadas con el cliente</span>
+            } @else {
+              <span class="editable-badge">Predeterminadas</span>
+            }
+          </div>
+
+          <div class="condition-group">
+            <div class="group-heading">
+              <span class="group-icon">📅</span>
+              <div>
+                <strong>Ciclo de pago</strong>
+                <small>Define cuándo se cierra y vence la cuenta.</small>
+              </div>
+            </div>
+            <div class="condition-fields cycle-fields">
+              <div class="field-group">
+                <label for="credito-corte">Día de corte</label>
+                <input
+                  id="credito-corte"
+                  class="ts-input"
+                  type="number"
+                  min="1"
+                  max="31"
+                  [disabled]="!!cliente()"
+                  [value]="diaCorte()"
+                  (input)="diaCorte.set(num($event))"
+                />
+                <small>Después del corte, pasa al siguiente ciclo.</small>
+              </div>
+              <div class="field-group">
+                <label for="credito-pago">Día de pago</label>
+                <input
+                  id="credito-pago"
+                  class="ts-input"
+                  type="number"
+                  min="1"
+                  max="31"
+                  [disabled]="!!cliente()"
+                  [value]="diaPago()"
+                  (input)="diaPago.set(num($event))"
+                />
+                <small>Día límite para pagar el saldo.</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="condition-group">
+            <div class="group-heading">
+              <span class="group-icon">💳</span>
+              <div>
+                <strong>Forma de financiamiento</strong>
+                <small>Elige el tipo de pago y sus parámetros.</small>
+              </div>
+            </div>
+            <div class="condition-fields finance-fields">
+              <div class="field-group">
+                <label for="credito-modalidad">Modalidad</label>
+                <select
+                  id="credito-modalidad"
+                  class="ts-select"
+                  [value]="modalidad()"
+                  (change)="modalidad.set($any($event.target).value)"
+                >
+                  <option value="cuotas">Pago en cuotas</option>
+                  <option value="unico">Pago único</option>
+                </select>
+                <small>
+                  {{ modalidad() === 'unico' ? 'Un solo pago al vencimiento.' : 'Pagos mensuales programados.' }}
+                </small>
+              </div>
+              <div class="field-group">
+                <label for="credito-cuotas">Número de cuotas</label>
+                <input
+                  id="credito-cuotas"
+                  class="ts-input"
+                  type="number"
+                  min="1"
+                  [max]="cliente()?.maxCuotas || 60"
+                  [disabled]="modalidad() === 'unico'"
+                  [value]="cuotas()"
+                  (input)="cuotas.set(num($event))"
+                />
+                <small>Máximo permitido: {{ cliente()?.maxCuotas || 60 }}.</small>
+              </div>
+              <div class="field-group">
+                <label for="credito-tipo-tasa">Tipo de tasa</label>
+                <select
+                  id="credito-tipo-tasa"
+                  class="ts-select"
+                  [disabled]="!!cliente()"
+                  [value]="tipoTasa()"
+                  (change)="tipoTasa.set($any($event.target).value)"
+                >
+                  <option value="TEA">TEA · efectiva anual</option>
+                  <option value="TNA">TNA · nominal anual</option>
+                </select>
+                <small>La tasa pactada se aplica al saldo.</small>
+              </div>
+              <div class="field-group">
+                <label for="credito-tasa">Tasa anual (%)</label>
+                <input
+                  id="credito-tasa"
+                  class="ts-input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  [disabled]="!!cliente()"
+                  [value]="tasaPct()"
+                  (input)="tasaPct.set(num($event))"
+                />
+                <small>Porcentaje anual del crédito.</small>
+              </div>
+              <div class="field-group">
+                <label for="credito-mora">Mora anual (%) · {{ cliente()?.tipoMora || 'TNM' }}</label>
+                <input
+                  id="credito-mora"
+                  class="ts-input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  [disabled]="!!cliente()"
+                  [value]="tnm()"
+                  (input)="tnm.set(num($event))"
+                />
+                <small>Solo se calcula si hay atraso.</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="conditions-footer">
+            <p>
+              @if (cliente()) {
+                Se aplican las condiciones acordadas para este cliente.
+              } @else {
+                Estas condiciones se usarán como valores predeterminados.
+              }
+            </p>
+            <button
+              class="ts-btn ts-btn-secondary"
+              type="button"
+              (click)="guardarConfig()"
+              [disabled]="ocupado() || !!cliente()"
+            >
+              Guardar condiciones
+            </button>
+          </div>
+        </section>
       </section>
 
-      <section class="ts-card">
-        <h2>Resultado</h2>
+      <section class="ts-card result-card">
+        <div class="form-card-heading">
+          <div>
+            <span class="eyebrow">Evaluación financiera</span>
+            <h2>Resumen del crédito</h2>
+          </div>
+          <span class="step-badge">02</span>
+        </div>
+        @if (monto() > 0) {
+          <div class="principal-amount">
+            <span>Importe solicitado</span>
+            <strong>{{ cliente()?.moneda || 'PEN' }} {{ monto() | number: '1.2-2' }}</strong>
+          </div>
+        }
         @if (cliente(); as c) {
           <p class="nota">
             Límite: {{ cliente()?.moneda || 'PEN' }} {{ c.limite_credito }} · Saldo en uso:
@@ -295,13 +434,87 @@ const txt = (e: Event) => (e.target as HTMLInputElement).value;
     `
       .credito-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
         gap: 18px;
         margin-bottom: 22px;
+        align-items: start;
       }
-      section h2,
-      .sub {
-        margin-bottom: 14px;
+      .form-card,
+      .result-card {
+        padding: 22px;
+      }
+      .form-card-heading,
+      .conditions-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .form-card-heading {
+        margin-bottom: 18px;
+      }
+      .form-card-heading h2 {
+        margin: 2px 0 0;
+        font-size: 1.12rem;
+      }
+      .step-badge {
+        display: grid;
+        width: 38px;
+        height: 38px;
+        place-items: center;
+        border-radius: 12px;
+        background: var(--ts-primary-soft);
+        color: var(--ts-primary);
+        font-size: 0.78rem;
+        font-weight: 800;
+      }
+      .form-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .field-group label {
+        margin-top: 0;
+      }
+      .field-group small {
+        display: block;
+        min-height: 1.2em;
+        margin-top: 4px;
+        color: var(--ts-text-muted);
+        font-size: 0.72rem;
+      }
+      .conditions-heading h3 {
+        margin-top: 2px;
+        font-size: 0.95rem;
+      }
+      .principal-amount {
+        padding: 16px;
+        margin: 0 0 16px;
+        border: 1px solid var(--ts-border-subtle);
+        border-radius: var(--ts-radius-md);
+        background: linear-gradient(135deg, var(--ts-accent-cream), #fff);
+      }
+      .principal-amount span,
+      .principal-amount strong {
+        display: block;
+      }
+      .principal-amount span {
+        color: var(--ts-text-secondary);
+        font-size: 0.76rem;
+      }
+      .principal-amount strong {
+        margin-top: 3px;
+        color: var(--ts-primary);
+        font-size: 1.55rem;
+        font-weight: 800;
+      }
+      .result-card {
+        position: sticky;
+        top: calc(var(--ts-topbar-height) + 18px);
+      }
+      .result-card > .ts-btn {
+        width: 100%;
+        min-height: 44px;
       }
       label {
         display: block;
@@ -309,12 +522,82 @@ const txt = (e: Event) => (e.target as HTMLInputElement).value;
         font-size: 0.82rem;
         font-weight: 700;
       }
-      .fila {
-        display: flex;
-        gap: 10px;
+      .product-section {
+        margin: 18px 0 8px;
+        padding: 16px;
+        border: 1px solid var(--ts-border-subtle);
+        border-radius: var(--ts-radius-md);
+        background: #fffdfa;
       }
-      .fila > div {
-        flex: 1;
+      .product-section-heading,
+      .credit-cart-row,
+      .credit-cart-total {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .product-section-heading h3 {
+        font-size: 0.95rem;
+      }
+      .eyebrow {
+        color: var(--ts-primary);
+        font-size: 0.68rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .item-count,
+      .credit-cart-name small {
+        color: var(--ts-text-muted);
+        font-size: 0.75rem;
+      }
+      .product-picker {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 82px auto;
+        gap: 8px;
+      }
+      .credit-cart {
+        margin-top: 12px;
+        border-top: 1px solid var(--ts-border-subtle);
+      }
+      .credit-cart-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto auto;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--ts-border-subtle);
+        font-size: 0.8rem;
+      }
+      .credit-cart-name strong,
+      .credit-cart-name small {
+        display: block;
+      }
+      .quantity-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .quantity-controls button {
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--ts-border);
+        border-radius: 7px;
+        background: white;
+        color: var(--ts-primary);
+        cursor: pointer;
+      }
+      .remove-item {
+        border: 0;
+        background: transparent;
+        color: var(--ts-danger-text);
+        cursor: pointer;
+        font: inherit;
+        font-size: 0.75rem;
+        font-weight: 700;
+      }
+      .credit-cart-total {
+        padding-top: 12px;
+        font-size: 0.85rem;
       }
       .metric-grid {
         display: grid;
@@ -327,6 +610,10 @@ const txt = (e: Event) => (e.target as HTMLInputElement).value;
         border: 1px solid var(--ts-border-subtle);
         border-radius: 8px;
         padding: 12px;
+      }
+      .metric-grid div:last-child {
+        border-color: #efc5c8;
+        background: var(--ts-primary-soft);
       }
       .metric-grid span,
       .metric-grid strong {
@@ -351,17 +638,33 @@ const txt = (e: Event) => (e.target as HTMLInputElement).value;
         border-radius: 8px;
         font-weight: 700;
       }
-      .ok {
-        color: var(--ts-success-text);
-        margin-top: 10px;
-        font-weight: 700;
-      }
       @media (max-width: 760px) {
         .credito-grid {
           grid-template-columns: 1fr;
         }
-        .fila {
-          flex-direction: column;
+        .result-card {
+          position: static;
+        }
+      }
+      @media (max-width: 520px) {
+        .form-card,
+        .result-card {
+          padding: 16px;
+        }
+        .form-grid {
+          grid-template-columns: 1fr;
+        }
+        .product-section {
+          padding: 12px;
+        }
+        .product-picker {
+          grid-template-columns: minmax(0, 1fr) 72px;
+        }
+        .product-picker button {
+          grid-column: 1 / -1;
+        }
+        .credit-cart-row {
+          grid-template-columns: minmax(0, 1fr) auto;
         }
       }
     `,
@@ -380,8 +683,12 @@ export class CreditoNuevaPageComponent implements OnInit {
   ocupado = signal(false);
   clientes = signal<Cliente[]>([]);
   productos = signal<Producto[]>([]);
+  articulos = signal<
+    { productoId: number; nombre: string; cantidad: number; precioUnitario: number; total: number }[]
+  >([]);
 
   horaCompra = signal(horaLima());
+  cantidadProducto = signal(1);
   seleccionarCliente(id: number) {
     this.clienteId.set(id);
     const c = this.cliente();
@@ -408,6 +715,95 @@ export class CreditoNuevaPageComponent implements OnInit {
   mensaje = signal('');
 
   cliente = computed(() => this.clientes().find((c) => c.cliente_id === this.clienteId()));
+  totalArticulos = computed(() => r2(this.articulos().reduce((sum, item) => sum + item.total, 0)));
+  monedaItem(productoId: number) {
+    return this.productos().find((producto) => producto.producto_id === productoId)?.monedaPrecio ?? 'PEN';
+  }
+
+  agregarProducto() {
+    const producto = this.productos().find((item) => item.producto_id === this.productoId());
+    const cliente = this.cliente();
+    const cantidad = this.cantidadProducto();
+    if (!producto || !Number.isSafeInteger(cantidad) || cantidad < 1 || cantidad > 10000) {
+      this.mensaje.set('Seleccione un producto y una cantidad válida (1–10 000).');
+      return;
+    }
+    if (
+      cliente &&
+      ((producto.monedaPrecio ?? 'PEN') !== (cliente.moneda ?? 'PEN') ||
+        (this.modalidad() === 'unico' ? producto.pagoUnico : producto.pagoCuotas) === 'No')
+    ) {
+      this.mensaje.set('El producto no permite la moneda o modalidad seleccionada.');
+      return;
+    }
+    if (
+      this.articulos().some(
+        (item) => this.monedaItem(item.productoId) !== (producto.monedaPrecio ?? 'PEN'),
+      )
+    ) {
+      this.mensaje.set('No mezcle monedas en la misma venta.');
+      return;
+    }
+    const current = this.articulos().find((item) => item.productoId === producto.producto_id);
+    if (current && current.cantidad + cantidad > 10000) {
+      this.mensaje.set('La cantidad máxima por producto es 10 000.');
+      return;
+    }
+    this.articulos.update((items) => {
+      if (current) {
+        const nuevaCantidad = current.cantidad + cantidad;
+        return items.map((item) =>
+          item.productoId === producto.producto_id
+            ? {
+                ...item,
+                cantidad: nuevaCantidad,
+                total: r2(producto.precio_credito * nuevaCantidad),
+              }
+            : item,
+        );
+      }
+      return [
+        ...items,
+        {
+          productoId: producto.producto_id,
+          nombre: producto.nombre_producto,
+          cantidad,
+          precioUnitario: producto.precio_credito,
+          total: r2(producto.precio_credito * cantidad),
+        },
+      ];
+    });
+    this.monto.set(this.totalArticulos());
+    this.cantidadProducto.set(1);
+    this.mensaje.set('');
+  }
+
+  cambiarCantidad(productoId: number, cambio: number) {
+    const item = this.articulos().find((articulo) => articulo.productoId === productoId);
+    if (!item) return;
+    if (item.cantidad + cambio > 10000) {
+      this.mensaje.set('La cantidad máxima por producto es 10 000.');
+      return;
+    }
+    this.articulos.update((items) =>
+      items
+        .map((articulo) => {
+          if (articulo.productoId !== productoId) return articulo;
+          const cantidad = articulo.cantidad + cambio;
+          return cantidad < 1
+            ? null
+            : { ...articulo, cantidad, total: r2(articulo.precioUnitario * cantidad) };
+        })
+        .filter((articulo): articulo is NonNullable<typeof articulo> => articulo !== null),
+    );
+    this.monto.set(this.totalArticulos());
+    this.mensaje.set('');
+  }
+
+  quitarProducto(productoId: number) {
+    this.articulos.update((items) => items.filter((item) => item.productoId !== productoId));
+    this.monto.set(this.totalArticulos());
+  }
   precioProducto = () =>
     this.productos().find((p) => p.producto_id === this.productoId())?.precio_credito ?? 0;
 
@@ -415,14 +811,19 @@ export class CreditoNuevaPageComponent implements OnInit {
   pendiente = computed(() => this.ventas.saldoPendienteCliente(this.clienteId()));
 
   resultado = computed<ResultadoVenta>(() => {
-    const c = this.cliente(),
-      p = this.productos().find((p) => p.producto_id === this.productoId());
+    const c = this.cliente();
+    const productosVenta = this.articulos().map((item) =>
+      this.productos().find((producto) => producto.producto_id === item.productoId),
+    );
     if (
       c &&
       ((this.modalidad() === 'cuotas' && this.cuotas() > (c.maxCuotas ?? 60)) ||
-        (p &&
-          ((p.monedaPrecio ?? 'PEN') !== (c.moneda ?? 'PEN') ||
-            (this.modalidad() === 'unico' ? p.pagoUnico : p.pagoCuotas) === 'No')))
+        productosVenta.some(
+          (producto) =>
+            !producto ||
+            (producto.monedaPrecio ?? 'PEN') !== (c.moneda ?? 'PEN') ||
+            (this.modalidad() === 'unico' ? producto.pagoUnico : producto.pagoCuotas) === 'No',
+        ))
     )
       return {
         aprobada: false,
@@ -501,15 +902,17 @@ export class CreditoNuevaPageComponent implements OnInit {
       this.mensaje.set('Cliente inactivo');
       return;
     }
-    const p = this.productos().find((x) => x.producto_id === this.productoId());
     this.ocupado.set(true);
     this.mensaje.set('');
     try {
       const v = await this.ventas.guardar({
         clienteId: c.cliente_id,
         clienteNombre: c.nombres_razon_social,
-        producto: p?.nombre_producto ?? 'Consumo libre',
-        productoId: p?.producto_id,
+        producto:
+          this.articulos().map((item) => `${item.nombre} × ${item.cantidad}`).join(', ') ||
+          'Consumo libre',
+        productoId: this.articulos().length === 1 ? this.articulos()[0].productoId : undefined,
+        articulos: this.articulos(),
         sucursalId: this.sucursalId(),
         entrada: {
           monto: this.monto(),
@@ -532,6 +935,8 @@ export class CreditoNuevaPageComponent implements OnInit {
       });
       this.mensaje.set(`Venta ${v.id} registrada. Consulte Créditos y Cronograma.`);
       this.monto.set(0);
+      this.articulos.set([]);
+      this.productoId.set(0);
     } catch (e) {
       this.mensaje.set((e as Error).message);
     } finally {

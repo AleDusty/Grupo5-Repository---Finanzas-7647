@@ -18,8 +18,8 @@ import { PageHeaderComponent } from '../../shared/components/page-header/page-he
   imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent],
   template: ` <app-page-header
       breadcrumb="Créditos y cuentas"
-      title="Estado de cuenta y pagos"
-      subtitle="Créditos registrados y recibos reales."
+      title="Créditos y cronogramas"
+      subtitle="Consulta saldos, revisa vencimientos y registra los pagos de cada crédito."
     />
     <section class="ts-card">
       <a routerLink="/creditos/nueva">Nueva venta a crédito</a> ·
